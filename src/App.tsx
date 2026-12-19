@@ -25,6 +25,7 @@ import { callJson } from './lib/api';
 import { playChime } from './lib/audio';
 import { choicesFromShare, encodeState, parseHash, shareUrl } from './lib/encode';
 import { haversineKm } from './lib/geo';
+import { defaultSession, sessionStore, type CameraState, type SessionSnapshot } from './lib/session';
 import { generateDispatch, type DispatchArticle } from './sim/dispatch';
 import { solveScenarioDiplomacy, type DiplomacyResult } from './sim/diplomacy';
 import {
@@ -36,6 +37,7 @@ import {
   type SparkPoint,
 } from './sim/econ';
 import { buildHydroNetwork, solveHydro, type HydroResult } from './sim/hydro';
+import { evaluateModels } from './sim/models';
 import {
   applyChoice,
   branchTree,
@@ -46,14 +48,12 @@ import {
   type BranchNode,
 } from './sim/timeline';
 
-interface Boot {
-  scenarioId: string;
-  year: number;
-  path: DecisionChoice[];
-}
+type Boot = SessionSnapshot;
 
 function readBoot(): Boot {
   const fallback = SCENARIO_BY_ID['grand-trunk'] ?? SCENARIOS[0];
+  const stored = sessionStore.load();
+  const base = stored ?? defaultSession(fallback);
   const hash = typeof window !== 'undefined' ? window.location.hash : '';
   const share = parseHash(hash);
   if (share && SCENARIO_BY_ID[share.s]) {
@@ -63,9 +63,15 @@ function readBoot(): Boot {
       return decision?.options.some((o) => o.id === c.optionId);
     });
     const year = Math.min(scenario.range[1], Math.max(scenario.range[0], Math.round(share.y)));
-    return { scenarioId: scenario.id, year, path };
+    return {
+      ...base,
+      scenarioId: scenario.id,
+      year,
+      path,
+      visited: [[], path],
+    };
   }
-  return { scenarioId: fallback.id, year: fallback.startYear, path: [] };
+  return base;
 }
 
 function downloadFile(filename: string, content: string, mime: string): void {
@@ -96,7 +102,7 @@ export default function App() {
   const [scenarioId, setScenarioId] = useState(boot.scenarioId);
   const [year, setYearState] = useState(boot.year);
   const [path, setPath] = useState<DecisionChoice[]>(boot.path);
-  const [visited, setVisited] = useState<DecisionChoice[][]>(() => (boot.path.length ? [[], boot.path] : [[]]));
+  const [visited, setVisited] = useState<DecisionChoice[][]>(boot.visited);
   const [playing, setPlaying] = useState(false);
   const [speed, setSpeed] = useState(1);
   const [openDecision, setOpenDecision] = useState<Decision | null>(null);
@@ -107,17 +113,18 @@ export default function App() {
   const [dispatchOpen, setDispatchOpen] = useState(false);
   const [oracleBusy, setOracleBusy] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
-  const [ghost, setGhost] = useState(true);
-  const [monsoon, setMonsoon] = useState<Monsoon>('normal');
-  const [dams, setDams] = useState<string[]>([]);
-  const [gauge, setGauge] = useState<Gauge | 'auto'>('auto');
+  const [ghost, setGhost] = useState(boot.ghost);
+  const [monsoon, setMonsoon] = useState<Monsoon>(boot.monsoon);
+  const [dams, setDams] = useState<string[]>(boot.dams);
+  const [gauge, setGauge] = useState<Gauge | 'auto'>(boot.gauge);
+  const [camera, setCamera] = useState<CameraState | null>(boot.camera);
   const [diploFixed, setDiploFixed] = useState<Record<string, DiploAction>>({});
   const [compareKeys, setCompareKeys] = useState<string[]>([]);
   const [flyTarget, setFlyTarget] = useState<{ lon: number; lat: number; zoom?: number; key: number } | null>(null);
   const [sandboxMode, setSandboxMode] = useState<SandboxMode>('idle');
   const [corridorMode, setCorridorMode] = useState<CorridorMode>('rail');
-  const [sandboxHubs, setSandboxHubs] = useState<Hub[]>([]);
-  const [sandboxCorridors, setSandboxCorridors] = useState<Corridor[]>([]);
+  const [sandboxHubs, setSandboxHubs] = useState<Hub[]>(boot.sandboxHubs);
+  const [sandboxCorridors, setSandboxCorridors] = useState<Corridor[]>(boot.sandboxCorridors);
   const [pendingHub, setPendingHub] = useState<Hub | null>(null);
   const [sound, setSound] = useState(false);
   const [engines, setEngines] = useState<EngineStatus>({ econ: 'local', hydro: 'local', diplomacy: 'local', timeline: 'local' });
@@ -198,6 +205,22 @@ export default function App() {
         : [],
     [panel, scenario, monsoon, dams, gauge],
   );
+  const models = useMemo(
+    () =>
+      panel === 'warroom'
+        ? evaluateModels({
+            scenario,
+            year,
+            sim,
+            ghost: ghostSim ?? sim,
+            path,
+            monsoon,
+            dams,
+            gauge,
+          })
+        : [],
+    [panel, scenario, year, sim, ghostSim, path, monsoon, dams, gauge],
+  );
 
   useEffect(() => {
     setVisited((v) => (v.some((p) => pathKey(p) === activeKey) ? v : [...v, path]));
@@ -238,6 +261,25 @@ export default function App() {
     if (typeof window === 'undefined') return;
     window.history.replaceState(null, '', `#s=${encodeState(scenarioId, year, path)}`);
   }, [scenarioId, year, path]);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      sessionStore.save({
+        scenarioId,
+        year,
+        path,
+        visited,
+        monsoon,
+        dams,
+        gauge,
+        ghost,
+        sandboxHubs,
+        sandboxCorridors,
+        camera,
+      });
+    }, 600);
+    return () => window.clearTimeout(timer);
+  }, [scenarioId, year, path, visited, monsoon, dams, gauge, ghost, sandboxHubs, sandboxCorridors, camera]);
 
   useEffect(() => {
     if (!toast) return;
@@ -662,6 +704,8 @@ export default function App() {
           pathChoices={path}
           sandboxMode={scenario.sandbox ? sandboxMode : 'idle'}
           flyTarget={flyTarget}
+          initialCamera={boot.camera}
+          onCameraChange={setCamera}
           onHubClick={onHubClick}
           onDecisionClick={openDecisionFor}
           onMapClick={onMapClick}
@@ -769,6 +813,7 @@ export default function App() {
             sparkHist={sparkHist}
             divergence={divergence}
             engines={engines}
+            models={models}
             onGhost={() => setGhost((g) => !g)}
             onMonsoon={setMonsoon}
             onToggleDam={toggleDam}

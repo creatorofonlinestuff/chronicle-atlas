@@ -2,6 +2,7 @@
   --paper: #faf8f5;
   --paper-deep: #f1eadb;
   --paper-dark: #e7ddc9;
+  --midnight: #12100e;
   --ink: #1c1917;
   --ink-soft: #4a443e;
   --muted: #78716c;
@@ -1087,7 +1088,7 @@ select:focus-visible {
   position: fixed;
   inset: 0;
   z-index: 100;
-  background: rgba(28, 25, 23, 0.46);
+  background: rgba(18, 16, 14, 0.5);
   backdrop-filter: blur(3px);
   display: flex;
   align-items: center;
@@ -1517,7 +1518,7 @@ select:focus-visible {
 .cable-text {
   margin: 0;
   padding: 18px;
-  background: #1f1c18;
+  background: var(--midnight);
   color: #e8dfcf;
   font-family: var(--mono);
   font-size: 11.5px;
@@ -2303,5 +2304,235 @@ select:focus-visible {
 
   .attribution {
     display: none;
+  }
+}
+
+/* ---------- math inspector & models ---------- */
+
+.math-inspector {
+  position: relative;
+  display: inline-flex;
+  vertical-align: middle;
+  margin-left: 5px;
+}
+
+.info-button {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  border: 1px solid var(--burgundy);
+  background: transparent;
+  color: var(--burgundy);
+  font-family: var(--serif);
+  font-size: 8px;
+  font-style: italic;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.info-button:hover,
+.info-button[aria-expanded="true"] {
+  background: var(--burgundy);
+  color: var(--paper);
+}
+
+.math-popover {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 95;
+  width: min(420px, 78vw);
+  display: grid;
+  gap: 8px;
+  padding: 12px;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  box-shadow: var(--shadow);
+  text-align: left;
+  cursor: default;
+  animation: pop-in 0.18s ease both;
+}
+
+.math-popover-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+
+.icon-button.tiny {
+  width: 20px;
+  height: 20px;
+  font-size: 9px;
+}
+
+.math-title {
+  font-family: var(--serif);
+  font-size: 15px;
+  font-weight: 500;
+}
+
+.math-equation {
+  display: block;
+  font-family: var(--mono);
+  font-size: 10px;
+  line-height: 1.7;
+  background: var(--midnight);
+  color: #f3e9d8;
+  padding: 9px 10px;
+  overflow-x: auto;
+  border-left: 3px solid var(--gold);
+  white-space: pre-wrap;
+}
+
+.math-analysis {
+  font-size: 11px;
+  line-height: 1.55;
+  color: var(--ink-soft);
+}
+
+.math-vars {
+  display: grid;
+  gap: 2px;
+  font-size: 9.5px;
+  color: var(--muted);
+}
+
+.math-var b {
+  font-family: var(--mono);
+  color: var(--burgundy);
+  font-weight: 400;
+  margin-right: 3px;
+}
+
+.math-engine {
+  font-family: var(--mono);
+  font-size: 7.5px;
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  color: var(--gold);
+  border-top: 1px dotted var(--line);
+  padding-top: 5px;
+}
+
+.metric-label {
+  display: inline-flex;
+  align-items: center;
+}
+
+.war-tabs {
+  flex-wrap: wrap;
+}
+
+.model-cards {
+  display: grid;
+  gap: 8px;
+}
+
+.model-card {
+  border: 1px solid var(--line-soft);
+  border-left: 3px solid var(--line);
+  padding: 9px 10px;
+  background: rgba(255, 255, 255, 0.4);
+}
+
+.model-card.group-go {
+  border-left-color: var(--teal);
+}
+
+.model-card.group-python {
+  border-left-color: var(--green);
+}
+
+.model-card.group-typescript {
+  border-left-color: var(--burgundy);
+}
+
+.model-card-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.model-number {
+  font-family: var(--mono);
+  font-size: 8px;
+  color: var(--gold);
+}
+
+.model-card-head h3 {
+  margin: 0;
+  font-family: var(--serif);
+  font-weight: 500;
+  font-size: 13px;
+  flex: 1;
+}
+
+.model-value {
+  font-family: var(--mono);
+  font-size: 15px;
+  margin-top: 5px;
+}
+
+.model-unit {
+  font-size: 8px;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+
+.model-detail {
+  margin: 3px 0 5px;
+  font-size: 10px;
+  line-height: 1.5;
+  color: var(--ink-soft);
+}
+
+.model-engine {
+  font-family: var(--mono);
+  font-size: 7px;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--muted);
+}
+
+.model-band {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin: 4px 0;
+  font-family: var(--mono);
+  font-size: 7.5px;
+  color: var(--muted);
+}
+
+.band-bar {
+  flex: 1;
+  height: 4px;
+  background: var(--line-soft);
+  position: relative;
+}
+
+.band-bar i {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  background: linear-gradient(90deg, var(--gold), var(--burgundy));
+}
+
+@media (max-width: 860px) {
+  .math-popover {
+    position: fixed;
+    left: 8px;
+    right: 8px;
+    bottom: 8px;
+    top: auto;
+    width: auto;
+    max-height: 55vh;
+    overflow-y: auto;
   }
 }

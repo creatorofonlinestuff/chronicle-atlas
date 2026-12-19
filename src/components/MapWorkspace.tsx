@@ -17,9 +17,11 @@ interface MapWorkspaceProps {
   pathChoices: DecisionChoice[];
   sandboxMode?: SandboxMode;
   flyTarget?: { lon: number; lat: number; zoom?: number; key: number } | null;
+  initialCamera?: { lon: number; lat: number; zoom: number } | null;
   onHubClick: (hub: Hub) => void;
   onDecisionClick: (decision: Decision) => void;
   onMapClick?: (lon: number, lat: number) => void;
+  onCameraChange?: (camera: { lon: number; lat: number; zoom: number }) => void;
 }
 
 interface MapRefs {
@@ -43,19 +45,23 @@ export function MapWorkspace(props: MapWorkspaceProps) {
   const { scenario, sim, ghostSim, ghost, year, pathChoices } = props;
   const containerRef = useRef<HTMLDivElement | null>(null);
   const refs = useRef<MapRefs>({ map: null, markers: [], loaded: false });
-  const callbacks = useRef({ onHubClick: props.onHubClick, onDecisionClick: props.onDecisionClick, onMapClick: props.onMapClick, sandboxMode: props.sandboxMode });
+  const callbacks = useRef({ onHubClick: props.onHubClick, onDecisionClick: props.onDecisionClick, onMapClick: props.onMapClick, onCameraChange: props.onCameraChange, sandboxMode: props.sandboxMode });
   callbacks.current.onHubClick = props.onHubClick;
   callbacks.current.onDecisionClick = props.onDecisionClick;
   callbacks.current.onMapClick = props.onMapClick;
+  callbacks.current.onCameraChange = props.onCameraChange;
   callbacks.current.sandboxMode = props.sandboxMode;
+  const initialCamera = useRef(props.initialCamera);
+  const lastScenario = useRef(scenario.id);
 
   useEffect(() => {
     if (!containerRef.current) return;
+    const camera = initialCamera.current;
     const map = new maplibregl.Map({
       container: containerRef.current,
       style: ARCHIVAL_STYLE,
-      center: scenario.center,
-      zoom: scenario.zoom,
+      center: camera ? [camera.lon, camera.lat] : scenario.center,
+      zoom: camera ? camera.zoom : scenario.zoom,
       attributionControl: false,
       dragRotate: false,
     });
@@ -74,6 +80,10 @@ export function MapWorkspace(props: MapWorkspaceProps) {
         callbacks.current.onMapClick?.(e.lngLat.lng, e.lngLat.lat);
       }
     });
+    map.on('moveend', () => {
+      const center = map.getCenter();
+      callbacks.current.onCameraChange?.({ lon: center.lng, lat: center.lat, zoom: map.getZoom() });
+    });
     const resize = () => map.resize();
     window.addEventListener('resize', resize);
     return () => {
@@ -89,7 +99,8 @@ export function MapWorkspace(props: MapWorkspaceProps) {
 
   useEffect(() => {
     const map = refs.current.map;
-    if (!map) return;
+    if (!map || lastScenario.current === scenario.id) return;
+    lastScenario.current = scenario.id;
     map.flyTo({ center: scenario.center, zoom: scenario.zoom, duration: 1400, essential: true });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [scenario.id]);

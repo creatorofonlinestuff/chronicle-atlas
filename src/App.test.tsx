@@ -10,6 +10,7 @@ import App from './App';
 describe('Chronicle · Atlas app shell', () => {
   beforeEach(() => {
     window.history.replaceState(null, '', '#/');
+    window.localStorage.clear();
   });
 
   it('opens on a full-screen workspace with masthead and timeline', () => {
@@ -49,6 +50,24 @@ describe('Chronicle · Atlas app shell', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Monsoon failure' }));
     expect(container.querySelector('.monsoon-chip')?.textContent).toBe('Monsoon failure');
     expect(screen.getByText(/Dinic max-flow/)).toBeInTheDocument();
+  });
+
+  it('renders all fourteen models with equation inspectors', () => {
+    render(<App />);
+    fireEvent.click(screen.getByRole('button', { name: 'War Room' }));
+    fireEvent.click(screen.getByRole('tab', { name: /Models \(14\)/ }));
+    expect(screen.getByText('Gravity trade')).toBeInTheDocument();
+    expect(screen.getByText('Monte Carlo bands')).toBeInTheDocument();
+    fireEvent.click(
+      screen.getByRole('button', {
+        name: /How Tinbergen Gravity Model of Bilateral Trade is calculated/,
+      }),
+    );
+    const popover = screen.getByRole('dialog', {
+      name: /Tinbergen Gravity Model of Bilateral Trade formula/,
+    });
+    expect(within(popover).getByText(/F_ij = G/)).toBeInTheDocument();
+    expect(within(popover).getByText(/Go · \/api\/go\/sim-engine/)).toBeInTheDocument();
   });
 
   it('records a branch in the branching tree panel', () => {

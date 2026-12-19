@@ -9,7 +9,9 @@ import type {
 import { ACTION_LABEL, DIPLO_ACTIONS, type DiplomacyResult } from '../sim/diplomacy';
 import { MONSOON_LABEL, type Monsoon, type SparkPoint } from '../sim/econ';
 import type { HydroResult } from '../sim/hydro';
+import { MODEL_BY_ID, fmtModel, type ModelResult } from '../sim/models';
 import type { Divergence } from '../sim/timeline';
+import { MathInspector } from './MathInspector';
 import { Sparkline } from './Sparkline';
 
 export interface EngineStatus {
@@ -36,6 +38,7 @@ interface WarRoomProps {
   sparkHist: SparkPoint[];
   divergence: Divergence;
   engines: EngineStatus;
+  models: ModelResult[];
   onGhost: () => void;
   onMonsoon: (m: Monsoon) => void;
   onToggleDam: (id: string) => void;
@@ -47,7 +50,7 @@ interface WarRoomProps {
   onClose: () => void;
 }
 
-type Tab = 'diff' | 'hydro' | 'diplomacy';
+type Tab = 'diff' | 'hydro' | 'diplomacy' | 'models';
 
 const fmtInt = (n: number) => new Intl.NumberFormat('en-IN', { maximumFractionDigits: 0 }).format(n);
 const fmt1 = (n: number) => n.toFixed(1);
@@ -60,6 +63,7 @@ interface MetricRow {
   format: (n: number) => string;
   goodWhenLower?: boolean;
   suffix?: string;
+  modelId?: string;
 }
 
 export function WarRoom(props: WarRoomProps) {
@@ -67,13 +71,13 @@ export function WarRoom(props: WarRoomProps) {
   const { sim, ghostSim, scenario } = props;
   const base = ghostSim?.metrics ?? sim.metrics;
   const rows: MetricRow[] = [
-    { label: 'GDP index', alt: sim.metrics.gdpIndex, base: base.gdpIndex, format: fmtInt },
-    { label: 'Trade volume', alt: sim.metrics.tradeVolume, base: base.tradeVolume, format: fmt1 },
-    { label: 'Average prosperity', alt: sim.metrics.avgProsperity, base: base.avgProsperity, format: fmt1 },
-    { label: 'Famine risk', alt: sim.metrics.famineRisk, base: base.famineRisk, format: pct, goodWhenLower: true },
-    { label: 'Water stress', alt: sim.metrics.waterStress, base: base.waterStress, format: pct, goodWhenLower: true },
-    { label: 'Peak corridor load', alt: sim.metrics.maxUtilization, base: base.maxUtilization, format: pct, goodWhenLower: true },
-    { label: 'Coalition poles', alt: sim.metrics.coalitionCount, base: base.coalitionCount, format: fmtInt },
+    { label: 'GDP index', alt: sim.metrics.gdpIndex, base: base.gdpIndex, format: fmtInt, modelId: 'solow' },
+    { label: 'Trade volume', alt: sim.metrics.tradeVolume, base: base.tradeVolume, format: fmt1, modelId: 'tinbergen' },
+    { label: 'Average prosperity', alt: sim.metrics.avgProsperity, base: base.avgProsperity, format: fmt1, modelId: 'krugman' },
+    { label: 'Famine risk', alt: sim.metrics.famineRisk, base: base.famineRisk, format: pct, goodWhenLower: true, modelId: 'seir' },
+    { label: 'Water stress', alt: sim.metrics.waterStress, base: base.waterStress, format: pct, goodWhenLower: true, modelId: 'muskingum' },
+    { label: 'Peak corridor load', alt: sim.metrics.maxUtilization, base: base.maxUtilization, format: pct, goodWhenLower: true, modelId: 'maxflow' },
+    { label: 'Coalition poles', alt: sim.metrics.coalitionCount, base: base.coalitionCount, format: fmtInt, modelId: 'qre' },
   ];
 
   const engineChip = (label: string, lang: string, remote: boolean) => (
@@ -101,7 +105,7 @@ export function WarRoom(props: WarRoomProps) {
       </div>
 
       <div className="tab-group war-tabs" role="tablist" aria-label="War room sections">
-        {(['diff', 'hydro', 'diplomacy'] as Tab[]).map((t) => (
+        {(['diff', 'hydro', 'diplomacy', 'models'] as Tab[]).map((t) => (
           <button
             key={t}
             type="button"
@@ -110,7 +114,7 @@ export function WarRoom(props: WarRoomProps) {
             className={`tab ${tab === t ? 'active' : ''}`}
             onClick={() => setTab(t)}
           >
-            {t === 'diff' ? 'Reality diff' : t === 'hydro' ? 'Hydrology' : 'Diplomacy'}
+            {t === 'diff' ? 'Reality diff' : t === 'hydro' ? 'Hydrology' : t === 'diplomacy' ? 'Diplomacy' : `Models (${props.models.length})`}
           </button>
         ))}
       </div>
@@ -144,7 +148,7 @@ export function WarRoom(props: WarRoomProps) {
                 const good = r.goodWhenLower ? delta < 0 : delta > 0;
                 return (
                   <tr key={r.label}>
-                    <td>{r.label}</td>
+                    <td><span className="metric-label">{r.label}{r.modelId && <MathInspector modelId={r.modelId} />}</span></td>
                     <td className="num">{r.format(r.alt)}</td>
                     <td className="num muted">{r.format(r.base)}</td>
                     <td className={`num delta ${Math.abs(delta) < 1e-9 ? '' : good ? 'pos' : 'neg'}`}>
@@ -326,6 +330,49 @@ export function WarRoom(props: WarRoomProps) {
           <p className="muted small">
             Utilities are best-response payoffs over shared borders. Imposing a policy pins that faction and lets neighbours retaliate.
           </p>
+        </div>
+      )}
+
+      {tab === 'models' && (
+        <div className="war-section">
+          <p className="muted small">
+            Fourteen models run against the {props.year} ledger of this branch. Each medallion prints its exact
+            equation and analytical reading.
+          </p>
+          <div className="model-cards">
+            {props.models.map((m) => {
+              const meta = MODEL_BY_ID[m.id];
+              if (!meta) return null;
+              return (
+                <article key={m.id} className={`model-card group-${meta.group.toLowerCase()}`}>
+                  <header className="model-card-head">
+                    <span className="model-number">{String(meta.number).padStart(2, '0')}</span>
+                    <h3>{meta.short}</h3>
+                    <MathInspector modelId={m.id} />
+                  </header>
+                  <div className="model-value">
+                    {m.display} <span className="model-unit">{m.unit}</span>
+                  </div>
+                  <p className="model-detail">{m.detail}</p>
+                  {m.bands && (
+                    <div className="model-band">
+                      <span>P10 {fmtModel(m.bands.p10)}</span>
+                      <div className="band-bar">
+                        <i
+                          style={{
+                            left: `${(m.bands.p10 / Math.max(1, m.bands.p90)) * 100}%`,
+                            width: `${Math.max(4, ((m.bands.p90 - m.bands.p10) / Math.max(1, m.bands.p90)) * 100)}%`,
+                          }}
+                        />
+                      </div>
+                      <span>P90 {fmtModel(m.bands.p90)}</span>
+                    </div>
+                  )}
+                  <span className={`model-engine group-${meta.group.toLowerCase()}`}>{meta.engine}</span>
+                </article>
+              );
+            })}
+          </div>
         </div>
       )}
 
