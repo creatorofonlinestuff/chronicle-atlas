@@ -11,9 +11,9 @@ import (
 func sampleTradePayload() engine.TradePayload {
 	return engine.TradePayload{
 		Hubs: []engine.TradeHub{
-			{ID: "a", BasePop: 400, Wealth: 60},
-			{ID: "b", BasePop: 300, Wealth: 55},
-			{ID: "c", BasePop: 200, Wealth: 50},
+			{ID: "a", BasePop: 400, Wealth: 60, Lon: 77.2, Lat: 28.6},
+			{ID: "b", BasePop: 300, Wealth: 55, Lon: 80.3, Lat: 26.4},
+			{ID: "c", BasePop: 200, Wealth: 50, Lon: 85.1, Lat: 25.6},
 		},
 		Corridors: []engine.TradeCorridor{
 			{ID: "ab", From: "a", To: "b", Mode: "road", LengthKm: 100, Capacity: 50, Tariff: 0.05},
@@ -88,5 +88,51 @@ func TestComputeTradeThroughputIsSymmetric(t *testing.T) {
 	}
 	if res.HubThroughput["a"] <= 0 || res.HubThroughput["c"] <= 0 {
 		t.Fatalf("expected every connected hub to show throughput, got %+v", res.HubThroughput)
+	}
+}
+
+func TestGravityFlowSymmetryAndFriction(t *testing.T) {
+	forward := engine.GravityFlow(300, 200, 500, 0.1, 0, 1.5)
+	reverse := engine.GravityFlow(200, 300, 500, 0.1, 0, 1.5)
+	if math.Abs(forward-reverse) > 1e-9 {
+		t.Fatalf("gravity must be symmetric in masses: %v vs %v", forward, reverse)
+	}
+	near := engine.GravityFlow(300, 200, 300, 0.1, 0, 1.5)
+	far := engine.GravityFlow(300, 200, 1200, 0.1, 0, 1.5)
+	taxed := engine.GravityFlow(300, 200, 300, 0.5, 0, 1.5)
+	if near <= far || near <= taxed {
+		t.Fatal("gravity must decay with distance and tariff friction")
+	}
+	withBorder := engine.GravityFlow(300, 200, 500, 0.1, 0.2, 1.5)
+	if withBorder >= forward {
+		t.Fatal("gravity must penalise borders")
+	}
+}
+
+func TestComputeGravityPositive(t *testing.T) {
+	res := engine.ComputeGravity(sampleTradePayload().Hubs, 0.05)
+	if res.TotalFlow <= 0 || res.TopFlow <= 0 || res.TopPair == "" {
+		t.Fatalf("expected a positive gravity ledger, got %+v", res)
+	}
+}
+
+func TestComputeKrugmanDeterministic(t *testing.T) {
+	a := engine.ComputeKrugman(sampleTradePayload().Hubs, 0.05)
+	b := engine.ComputeKrugman(sampleTradePayload().Hubs, 0.05)
+	if !reflect.DeepEqual(a, b) {
+		t.Fatal("Krugman result must be deterministic")
+	}
+	if a.MaxDrift < 0 || a.Regime == "" {
+		t.Fatalf("expected a bounded drift and a regime label, got %+v", a)
+	}
+}
+
+func TestComputeTradeIncludesModelResults(t *testing.T) {
+	res := engine.ComputeTrade(sampleTradePayload())
+	if res.Gravity.TotalFlow <= 0 {
+		t.Fatal("expected gravity results inside the trade response")
+	}
+	if res.Krugman.Regime == "" {
+		t.Fatal("expected Krugman results inside the trade response")
 	}
 }

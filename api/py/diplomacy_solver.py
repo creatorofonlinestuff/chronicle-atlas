@@ -4,6 +4,7 @@ Mirrors the TypeScript fallback in src/sim/diplomacy.ts.
 """
 
 import json
+import math
 from http.server import BaseHTTPRequestHandler
 
 ACTION_ORDER = ["treaty", "corridor", "neutral", "tariff"]
@@ -61,6 +62,66 @@ def is_nash(actions, factions, fixed=None):
             if utility(f["id"], candidate, factions, fixed) > current + 1e-9:
                 return False
     return True
+
+
+def qre_expected_utility(faction_id, action, distributions, factions):
+    """Expected utility of one action against neighbours' mixed strategies."""
+    faction = _find(factions, faction_id)
+    if not faction:
+        return 0.0
+    total = 0.0
+    for neighbor_id in faction.get("neighbors") or []:
+        dist = distributions.get(neighbor_id)
+        if not dist:
+            continue
+        for other_action, probability in dist.items():
+            total += probability * pair_payoff(action, other_action)[0]
+    return total
+
+
+def solve_qre(factions, lam=2.0, rounds=300):
+    """Mean-field logit QRE over the four diplomatic actions."""
+    lam = min(50.0, max(0.0, float(lam)))
+    distributions = {f["id"]: {a: 1.0 / len(ACTION_ORDER) for a in ACTION_ORDER} for f in factions}
+    iterations = 0
+    for round_index in range(rounds):
+        iterations = round_index + 1
+        updated = {}
+        for f in factions:
+            utils = {a: qre_expected_utility(f["id"], a, distributions, factions) for a in ACTION_ORDER}
+            top = max(utils.values())
+            exps = {a: math.exp(lam * (utils[a] - top)) for a in ACTION_ORDER}
+            total = sum(exps.values()) or 1.0
+            updated[f["id"]] = {a: exps[a] / total for a in ACTION_ORDER}
+        delta = max(
+            abs(updated[f["id"]][a] - distributions[f["id"]][a])
+            for f in factions
+            for a in ACTION_ORDER
+        )
+        distributions = updated
+        if delta < 1e-10:
+            break
+    return {"distributions": distributions, "lambda": lam, "iterations": iterations}
+
+
+def richardson_system(alpha, beta, k, l, g, h):
+    """Linear arms-race system; stable iff det(J) = alpha*beta - k*l > 0."""
+    det = alpha * beta - k * l
+    trace = -(alpha + beta)
+    disc = max(0.0, trace * trace - 4 * det)
+    root = math.sqrt(disc)
+    eigenvalues = ((trace + root) / 2.0, (trace - root) / 2.0)
+    stable = det > 1e-9 and trace < 0
+    if abs(det) < 1e-9:
+        equilibrium = (float("inf"), float("inf"))
+    else:
+        equilibrium = ((k * h + beta * g) / det, (alpha * h + l * g) / det)
+    return {
+        "stable": stable,
+        "margin": round(det, 6),
+        "equilibrium": [round(equilibrium[0], 6), round(equilibrium[1], 6)],
+        "eigenvalues": [round(eigenvalues[0], 6), round(eigenvalues[1], 6)],
+    }
 
 
 def solve_diplomacy(factions, fixed=None):
@@ -154,7 +215,23 @@ class handler(BaseHTTPRequestHandler):
             if action not in ACTION_ORDER:
                 self._send(422, {"error": "invalid action for {0}".format(faction_id)})
                 return
-        self._send(200, solve_diplomacy(factions, fixed))
+        result = solve_diplomacy(factions, fixed)
+        try:
+            lam = float(data.get("lambda") or 2.0)
+        except (TypeError, ValueError):
+            lam = 2.0
+        result["qre"] = solve_qre(factions, lam)
+        raw_richardson = data.get("richardson") if isinstance(data.get("richardson"), dict) else {}
+        richardson_params = {}
+        for key, default in (
+            ("alpha", 0.35), ("beta", 0.4), ("k", 0.25), ("l", 0.22), ("g", 0.1), ("h", 0.1)
+        ):
+            try:
+                richardson_params[key] = float(raw_richardson.get(key, default))
+            except (TypeError, ValueError):
+                richardson_params[key] = default
+        result["richardson"] = richardson_system(**richardson_params)
+        self._send(200, result)
 
     def log_message(self, fmt, *args):
         return

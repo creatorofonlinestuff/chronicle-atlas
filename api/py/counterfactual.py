@@ -4,6 +4,7 @@ Pure standard library so it runs identically in tests and on Vercel.
 """
 
 import json
+import math
 from http.server import BaseHTTPRequestHandler
 
 MAX_DECISIONS = 40
@@ -67,6 +68,40 @@ def causal_chain(scenario, decisions, metrics, monsoon=1.0):
     return chain
 
 
+def political_stress_index(population, real_wage, income_per_capita, elites, offices, debt, revenue):
+    """Turchin PSI = MMP x EMP x SFD, normalised into [0, 1)."""
+    mmp = population / max(1e-6, real_wage * income_per_capita)
+    emp = elites / max(1, offices)
+    sfd = debt / max(1e-6, revenue)
+    psi = mmp * emp * sfd
+    return {
+        "psi": round(psi, 6),
+        "mmp": round(mmp, 6),
+        "emp": round(emp, 6),
+        "sfd": round(sfd, 6),
+        "normalized": round(psi / (1.0 + psi), 6),
+    }
+
+
+def fisher_kpp_speed(diffusion, growth, border_friction=0.0):
+    """Fisher-KPP travelling-wave speed c* = 2 sqrt(rD), reduced by border friction."""
+    return max(0.0, 2.0 * math.sqrt(max(0.0, growth) * max(0.0, diffusion)) - max(0.0, border_friction))
+
+
+def fisher_kpp_step(u, dx, dt, diffusion, growth, border_friction=0.0):
+    """One explicit reaction-diffusion step with Neumann boundaries."""
+    out = []
+    for i, value in enumerate(u):
+        left = u[i - 1] if i > 0 else value
+        right = u[i + 1] if i + 1 < len(u) else value
+        laplacian = (left - 2.0 * value + right) / (dx * dx)
+        next_value = value + dt * (
+            diffusion * laplacian + growth * value * (1.0 - value) - border_friction * value
+        )
+        out.append(min(1.0, max(0.0, next_value)))
+    return out
+
+
 def _read_json(handler):
     length = int(handler.headers.get("Content-Length") or 0)
     if length > 512_000:
@@ -126,6 +161,35 @@ class handler(BaseHTTPRequestHandler):
         except (TypeError, ValueError):
             self._send(400, {"error": "invalid numeric input"})
             return
+        psi_inputs = data.get("psi") if isinstance(data.get("psi"), dict) else {}
+
+        def number(mapping, key, default):
+            try:
+                return float(mapping.get(key, default))
+            except (TypeError, ValueError):
+                return default
+
+        result["psi"] = political_stress_index(
+            number(psi_inputs, "population", 1000000),
+            number(psi_inputs, "realWage", 1.0),
+            number(psi_inputs, "incomePerCapita", 800),
+            int(number(psi_inputs, "elites", 40)),
+            int(number(psi_inputs, "offices", 8)),
+            number(psi_inputs, "debt", 300),
+            number(psi_inputs, "revenue", 200),
+        )
+        diffusion = max(0.0, number(metrics, "diffusion", 1.5))
+        growth = max(0.0, number(metrics, "growth", 0.06))
+        friction = max(0.0, number(metrics, "borderFriction", 0.0))
+        profile = [0.0] * 40
+        profile[20] = 1.0
+        for _ in range(120):
+            profile = fisher_kpp_step(profile, 1.0, 0.1, diffusion, growth, friction)
+        result["fisherKpp"] = {
+            "speed": round(fisher_kpp_speed(diffusion, growth, friction), 6),
+            "frontier": round(sum(profile), 6),
+            "profile": [round(v, 4) for v in profile],
+        }
         self._send(200, result)
 
     def log_message(self, fmt, *args):

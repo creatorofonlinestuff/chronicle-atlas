@@ -77,7 +77,7 @@ export function effectiveCorridors(
 }
 
 export interface EngineGraphPayload {
-  hubs: { id: string; basePop: number; wealth: number }[];
+  hubs: { id: string; basePop: number; wealth: number; lon: number; lat: number }[];
   corridors: EffectiveCorridor[];
   tradeMod: number;
 }
@@ -96,6 +96,8 @@ export function enginePayload(
       id: h.id,
       basePop: h.basePop,
       wealth: Math.min(100, Math.max(5, h.baseWealth + (mods.hubWealth[h.id] ?? 0))),
+      lon: h.lon,
+      lat: h.lat,
     })),
     corridors,
     tradeMod: mods.trade,

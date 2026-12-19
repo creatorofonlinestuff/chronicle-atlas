@@ -50,3 +50,49 @@ def test_tariff_wall_can_beat_neutral_for_a_single_faction():
     neutral = ds.utility("alpha", actions, FACTIONS)
     coerced = ds.utility("alpha", {**actions, "alpha": "tariff"}, FACTIONS)
     assert coerced > neutral
+
+def test_qre_distributions_sum_to_one():
+    res = ds.solve_qre(FACTIONS, 2.0)
+    for f in FACTIONS:
+        assert abs(sum(res["distributions"][f["id"]].values()) - 1.0) < 1e-9
+
+
+def test_qre_approaches_uniform_at_low_lambda():
+    res = ds.solve_qre(FACTIONS, 0.01)
+    for f in FACTIONS:
+        for probability in res["distributions"][f["id"]].values():
+            assert abs(probability - 0.25) < 0.05
+
+
+def test_qre_concentrates_at_high_lambda():
+    low = ds.solve_qre(FACTIONS, 0.5)
+    high = ds.solve_qre(FACTIONS, 40.0)
+    low_max = max(max(dist.values()) for dist in low["distributions"].values())
+    high_max = max(max(dist.values()) for dist in high["distributions"].values())
+    assert high_max > low_max
+
+
+def test_qre_is_deterministic():
+    assert ds.solve_qre(FACTIONS, 2.0) == ds.solve_qre(FACTIONS, 2.0)
+
+
+def test_richardson_stable_detente():
+    res = ds.richardson_system(1, 1, 0.3, 0.3, 0.1, 0.1)
+    assert res["stable"] is True
+    assert abs(res["margin"] - 0.91) < 1e-9
+    assert res["eigenvalues"][0] < 0 and res["eigenvalues"][1] < 0
+
+
+def test_richardson_runaway_escalation():
+    res = ds.richardson_system(1, 1, 2, 2, 0.1, 0.1)
+    assert res["stable"] is False
+    assert res["margin"] < 0
+    assert res["eigenvalues"][0] > 0
+
+
+def test_richardson_equilibrium_solves_the_system():
+    alpha, beta, k, l, g, h = 1.2, 0.9, 0.25, 0.3, 0.4, 0.2
+    res = ds.richardson_system(alpha, beta, k, l, g, h)
+    x, y = res["equilibrium"]
+    assert abs(-alpha * x + k * y + g) < 1e-5
+    assert abs(l * x - beta * y + h) < 1e-5
