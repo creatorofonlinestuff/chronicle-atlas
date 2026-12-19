@@ -25,8 +25,33 @@ Built as a polyglot application: TypeScript/React (UI), Go (network engines), Ru
 - **Archival dossiers** for every city: simulated census, GDP index, throughput, corridor utilisation, and commodity quotations.
 - **Procedural dispatch engine**: every alternate branch can generate a period newspaper front page and a secret diplomatic cable. If `GEMINI_API_KEY` or `OPENROUTER_API_KEY` is configured, `/api/dispatch` can rewrite it through the oracle; otherwise the deterministic archive edition stands.
 - **Share & export**: the URL always encodes your exact branch; export a JSON snapshot or a Markdown Chronicle Report.
+- **Self-healing local persistence**: branches, sandbox hubs/corridors, hydrology settings and map camera are autosaved to a versioned `localStorage` envelope. Corrupt, stale-version or unreadable entries are discarded and rebuilt instead of crashing the app; an in-memory fallback keeps working when storage is blocked.
+- **Fourteen-model math inspector**: every metric carries a medallion that opens the exact equation, variable legend and analytical interpretation. The War Room's Models tab evaluates all fourteen against the live branch.
 
 All numbers are **fictional simulation outputs**, not historical statistics or forecasts.
+
+---
+
+## Fourteen models
+
+| # | Model | Where it runs |
+| --- | --- | --- |
+| 1 | Tinbergen gravity trade with tariff and border friction | Go `sim-engine` · TS fallback |
+| 2 | Dinic max-flow / min-cut supply-chain bottlenecks | Go `hydro-rail-flow` · TS fallback |
+| 3 | Krugman core–periphery agglomeration ODE | Go `sim-engine` · TS fallback |
+| 4 | Horton–Strahler basins + Muskingum monsoon routing | Go `hydro-rail-flow` · TS fallback |
+| 5 | Quantal Response Equilibrium + Nash treaty payoffs | Python `diplomacy_solver` · TS fallback |
+| 6 | Turchin cliometric Political Stress Index | Python `counterfactual` · TS fallback |
+| 7 | Richardson arms-race eigenvalue stability | Python `diplomacy_solver` · TS fallback |
+| 8 | Schelling tipping point / Fisher–KPP diffusion | Python `counterfactual` · TS fallback |
+| 9 | Solow–Swan infrastructure growth and TFP | TypeScript |
+| 10 | SEIR famine / epidemic shock propagation | TypeScript |
+| 11 | Power-weighted multiplicative Voronoi influence | TypeScript (+ Rust/Wasm crate) |
+| 12 | Great-circle geodesic and elevated Bézier arcs | TypeScript |
+| 13 | KL timeline divergence and causal attribution | TypeScript |
+| 14 | Monte Carlo shock sensitivity bands (100 runs) | TypeScript |
+
+The canonical TypeScript implementations and their equation metadata live in `src/sim/models.ts`; Go and Python mirror their groups in the serverless engines, and `rust-timeline/` mirrors the hash and Voronoi kernels for Wasm.
 
 ---
 
@@ -38,9 +63,11 @@ All numbers are **fictional simulation outputs**, not historical statistics or f
 | Trade ticks & Dijkstra routing | Go | `api/go/sim-engine.go` | Multi-decade socio-economic ticks, shortest-path trade routing, bottleneck stress, fast-fail validation | `src/sim/econ.ts` |
 | Hydrology & rail flow | Go | `api/go/hydro-rail-flow.go` | Dinic max-flow over monsoon basins, canals and rail links; conservation checks | `src/sim/hydro.ts` |
 | Timeline diff & Voronoi | Rust → Wasm | `rust-timeline/` | Rolling timeline hashes, branch divergence, weighted Voronoi area solver | `src/sim/timeline.ts`, `src/sim/voronoi.ts` |
-| Counterfactual economics | Python | `api/py/counterfactual.py` | Trade elasticity, urbanisation curves, causal-chain summaries | `src/sim/econ.ts` |
-| Diplomacy solver | Python | `api/py/diplomacy_solver.py` | Payoff matrices, best-response iteration, Nash check, blocs | `src/sim/diplomacy.ts` |
+| Counterfactual economics | Python | `api/py/counterfactual.py` | Trade elasticity, urbanisation curves, causal chains, Turchin PSI, Fisher–KPP | `src/sim/econ.ts`, `src/sim/models.ts` |
+| Diplomacy solver | Python | `api/py/diplomacy_solver.py` | Payoff matrices, best-response Nash, blocs, QRE, Richardson stability | `src/sim/diplomacy.ts`, `src/sim/models.ts` |
 | AI/archival dispatch | TypeScript | `api/dispatch.ts` | Optional Gemini/OpenRouter oracle + archive fallback | `src/sim/dispatch.ts` |
+| Fourteen-model registry | TypeScript | `src/sim/models.ts` | Exact equations, interpretations and live model evaluation | — |
+| Resilient local state | TypeScript | `src/lib/resilientStorage.ts`, `src/lib/session.ts` | Versioned, self-healing session persistence | — |
 
 The front end always computes local results first, then upgrades to a deployed engine's response when it is reachable. Engine chips in the War Room show which runtimes answered (`Go`, `Python`, `Rust/Wasm`) versus `TS fallback`.
 
@@ -86,13 +113,13 @@ Never commit real values. Add them to Vercel with `vercel env add GEMINI_API_KEY
 ## Testing
 
 ```bash
-npm test                                          # Vitest: UI + engines (47)
-python -m pytest tests/python -q                   # Python engines (15)
-go test ./...                                     # Go engines (13) - needs Go 1.22+
+npm test                                          # Vitest: UI + engines + models (102)
+python -m pytest tests/python -q                   # Python engines (27)
+go test ./...                                     # Go engines (22) - needs Go 1.22+
 cargo test --manifest-path rust-timeline/Cargo.toml # Rust crate (9) - needs Rust
 ```
 
-The Go tests live in `go-tests/` so that the Vercel Go functions in `api/go/` stay clean. Rust tests cover hash determinism, divergence symmetry, and Voronoi area/weight invariants. Python tests cover elasticity monotonicity, urbanisation curves, causal chains, payoff symmetry, Nash verification, imposed policies and determinism.
+The Go tests live in `go-tests/` so that the Vercel Go functions in `api/go/` stay clean. They cover gravity symmetry/friction, Krugman determinism, max-flow/min-cut equality, Muskingum weight and attenuation invariants, Strahler orders and flow conservation. Rust tests cover hash determinism, divergence symmetry and Voronoi area/weight invariants. Python tests cover elasticity monotonicity, urbanisation curves, causal chains, payoff symmetry, Nash verification, imposed policies, QRE probability sums and concentration limits, Richardson stability, Turchin PSI bounds and Fisher–KPP front growth.
 
 Rust/Wasm is optional at runtime: if `rust-timeline/pkg/chronicle_atlas.js` is copied to `public/wasm/`, the app loads it and reports `Rust/Wasm` in the engine chips; otherwise the TypeScript implementation is used.
 
@@ -156,6 +183,8 @@ chronicle-atlas/
 
 ### Design notes
 
-- **No generic SaaS chrome.** Parchment (`#FAF8F5`), charcoal ink (`#1C1917`), burgundy (`#6B1D2F`), antique gold (`#B45309`), editorial serif display with tabular monospace telemetry.
+- **No generic SaaS chrome.** Parchment (`#FAF8F5`), charcoal ink (`#1C1917`), burgundy (`#6B1D2F`), midnight (`#12100E`), antique gold (`#B45309`), editorial serif display with tabular monospace telemetry.
+- **Papertrail read-only audit.** Papertrail · TEA's current stylesheet is a midnight editorial system (`#14100E` paper, `#FAF3E8` ink, `#E5A93C` action gold) that also uses `#B45309`. Chronicle keeps its parchment/burgundy identity per the brief and adopts midnight only for dark surfaces (cables, scrims). No file in `paper-trail-assessment` was modified.
 - **Local-first**. Simulation, dispatch, branch tree and dossiers are deterministic and computed in the browser. Serverless engines are upgrades, never prerequisites.
 - **Deterministic by construction.** Seeded PRNGs and canonical path keys mean the same branch always produces the same ledger, hash and dispatch.
+- **Resilient by construction.** Saved sessions are validated field by field on load; bad entries are healed rather than trusted.

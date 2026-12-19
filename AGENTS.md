@@ -66,3 +66,13 @@ vercel env add GEMINI_API_KEY
 - Vitest runs jsdom with `maplibre-gl` mocked out in `src/App.test.tsx`; do not import the real map in unit tests.
 - Range inputs in tests are asserted with `toHaveValue('1560')` (string).
 - Simulation figures are explicitly fictional; never present them as historical statistics.
+
+## Level 3 additions
+
+- **Fourteen mathematical models** live canonically in `src/sim/models.ts` (`MODEL_REGISTRY` + pure evaluators). Every model must keep an exact equation string, an analytical interpretation and a variable legend; the UI inspector reads that registry.
+- **Group A** (Tinbergen gravity, Dinic max-flow/min-cut, Krugman NEG, Horton-Strahler/Muskingum) is mirrored in `api/go/*.go`; **Group B** (QRE/Nash, Turchin PSI, Richardson, Fisher-KPP) in `api/py/*.py`. When changing a formula, update the TS model, the Go/Python mirror and the matching test together.
+- **Session persistence** goes through `src/lib/resilientStorage.ts` + `src/lib/session.ts`. Saved envelopes are versioned and validated field by field; bump the version when `SessionSnapshot` changes and extend `parseSession`. Never trust stored data.
+- **Secrets**: never print or commit key values. AI keys live in Vercel as sensitive environment variables (Production and Preview). `paper-trail-assessment` is strictly read-only - do not create, edit or delete anything there.
+- **Papertrail CSS audit** is read-only too. Chronicle keeps its own parchment/burgundy palette; midnight is reserved for dark surfaces.
+
+Updated test tallies: Vitest 102, pytest 27, Go 22, Rust 9 (Rust requires a toolchain).
