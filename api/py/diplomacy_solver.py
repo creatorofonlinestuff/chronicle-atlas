@@ -1,0 +1,160 @@
+"""Multi-faction diplomatic payoff and Nash best-response solver.
+
+Mirrors the TypeScript fallback in src/sim/diplomacy.ts.
+"""
+
+import json
+from http.server import BaseHTTPRequestHandler
+
+ACTION_ORDER = ["treaty", "corridor", "neutral", "tariff"]
+
+PAIR = {
+    "tariff": {"tariff": (-1.5, -1.5), "treaty": (1.5, -2.0), "corridor": (1.0, -1.0), "neutral": (1.0, -0.3)},
+    "treaty": {"tariff": (-2.0, 1.5), "treaty": (2.0, 2.0), "corridor": (1.0, 1.0), "neutral": (0.6, 0.2)},
+    "corridor": {"tariff": (-1.0, 1.0), "treaty": (1.0, 1.0), "corridor": (1.5, 1.5), "neutral": (0.4, 0.2)},
+    "neutral": {"tariff": (-0.3, 1.0), "treaty": (0.2, 0.6), "corridor": (0.2, 0.4), "neutral": (0.0, 0.0)},
+}
+
+
+def pair_payoff(a, b):
+    return PAIR.get(a, PAIR["neutral"]).get(b, PAIR["neutral"]["neutral"])
+
+
+def _find(factions, faction_id):
+    for f in factions:
+        if f.get("id") == faction_id:
+            return f
+    return None
+
+
+def utility(faction_id, actions, factions, fixed=None):
+    faction = _find(factions, faction_id)
+    if not faction:
+        return 0.0
+    fixed = fixed or {}
+    total = float(faction.get("base") or 0)
+    for neighbor_id in faction.get("neighbors") or []:
+        other = _find(factions, neighbor_id)
+        if not other:
+            continue
+        a = fixed.get(faction_id) or actions.get(faction_id, "neutral")
+        b = fixed.get(neighbor_id) or actions.get(neighbor_id, "neutral")
+        total += pair_payoff(a, b)[0]
+        if a == b and a != "neutral":
+            total += 0.4
+    return round(total, 3)
+
+
+def utilities(actions, factions, fixed=None):
+    return {f["id"]: utility(f["id"], actions, factions, fixed) for f in factions}
+
+
+def is_nash(actions, factions, fixed=None):
+    fixed = fixed or {}
+    for f in factions:
+        if f["id"] in fixed:
+            continue
+        current = utility(f["id"], actions, factions, fixed)
+        for action in ACTION_ORDER:
+            candidate = dict(actions)
+            candidate[f["id"]] = action
+            if utility(f["id"], candidate, factions, fixed) > current + 1e-9:
+                return False
+    return True
+
+
+def solve_diplomacy(factions, fixed=None):
+    fixed = fixed or {}
+    actions = {f["id"]: fixed.get(f["id"], "neutral") for f in factions}
+    seen = set()
+    equilibrium = False
+    rounds = 0
+    for round_index in range(24):
+        rounds = round_index + 1
+        key = "|".join("{0}:{1}".format(f["id"], actions[f["id"]]) for f in factions)
+        if key in seen:
+            break
+        seen.add(key)
+        changed = False
+        for f in factions:
+            if f["id"] in fixed:
+                continue
+            best = actions[f["id"]]
+            best_u = float("-inf")
+            for action in ACTION_ORDER:
+                candidate = dict(actions)
+                candidate[f["id"]] = action
+                u = utility(f["id"], candidate, factions, fixed)
+                if u > best_u + 1e-9:
+                    best_u = u
+                    best = action
+            if best != actions[f["id"]]:
+                actions[f["id"]] = best
+                changed = True
+        if not changed:
+            equilibrium = True
+            break
+    grouped = {}
+    for f in factions:
+        grouped.setdefault(actions[f["id"]], []).append(f["id"])
+    blocs = [
+        {"action": action, "members": members}
+        for action, members in sorted(grouped.items(), key=lambda kv: -len(kv[1]))
+    ]
+    return {
+        "actions": actions,
+        "utilities": utilities(actions, factions, fixed),
+        "blocs": blocs,
+        "equilibrium": equilibrium,
+        "rounds": rounds,
+        "engine": "python",
+    }
+
+
+class handler(BaseHTTPRequestHandler):
+    def _send(self, code, payload):
+        body = json.dumps(payload).encode("utf-8")
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_GET(self):
+        self._send(200, {"engine": "python", "endpoint": "diplomacy_solver", "status": "ok"})
+
+    def do_POST(self):
+        try:
+            length = int(self.headers.get("Content-Length") or 0)
+            if length > 512_000:
+                self._send(413, {"error": "payload too large"})
+                return
+            raw = self.rfile.read(length) if length else b"{}"
+            data = json.loads(raw or b"{}")
+        except (ValueError, json.JSONDecodeError):
+            self._send(400, {"error": "invalid JSON payload"})
+            return
+        if not isinstance(data, dict):
+            self._send(422, {"error": "payload must be an object"})
+            return
+        factions = data.get("factions") or []
+        if not isinstance(factions, list) or len(factions) > 32:
+            self._send(422, {"error": "factions must be a list of at most 32"})
+            return
+        for f in factions:
+            if not isinstance(f, dict) or not f.get("id"):
+                self._send(422, {"error": "each faction needs an id"})
+                return
+        fixed = data.get("fixed") or {}
+        if not isinstance(fixed, dict):
+            self._send(422, {"error": "fixed must be an object"})
+            return
+        for faction_id, action in fixed.items():
+            if action not in ACTION_ORDER:
+                self._send(422, {"error": "invalid action for {0}".format(faction_id)})
+                return
+        self._send(200, solve_diplomacy(factions, fixed))
+
+    def log_message(self, fmt, *args):
+        return

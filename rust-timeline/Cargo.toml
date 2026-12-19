@@ -1,0 +1,20 @@
+[package]
+name = "chronicle-atlas-timeline"
+version = "0.1.0"
+edition = "2021"
+description = "Timeline hashing, branch divergence and weighted Voronoi influence for Chronicle · Atlas"
+license = "MIT"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+wasm-bindgen = { version = "0.2", optional = true }
+
+[features]
+default = []
+wasm = ["dep:wasm-bindgen"]
+
+[profile.release]
+lto = true
+opt-level = "s"
