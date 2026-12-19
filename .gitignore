@@ -1,0 +1,50 @@
+# dependencies
+node_modules/
+
+# builds
+dist/
+dist-ssr/
+*.local
+.wasm-out/
+
+# vercel
+.vercel/
+
+# env
+.env
+.env.*
+!.env.example
+
+# logs
+logs/
+*.log
+npm-debug.log*
+
+# test artifacts
+coverage/
+.vitest/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+venv/
+
+# rust
+rust-timeline/target/
+rust-timeline/pkg/
+Cargo.lock
+
+# go
+*.exe
+*.exe~
+*.dll
+*.so
+*.dylib
+*.test
+*.out
+
+# editors / os
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
