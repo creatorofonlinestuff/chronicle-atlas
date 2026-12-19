@@ -1,0 +1,833 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { BranchTreePanel, type CompareStat } from './components/BranchTreePanel';
+import { DecisionPanel } from './components/DecisionPanel';
+import { DispatchModal } from './components/DispatchModal';
+import { DossierDrawer } from './components/DossierDrawer';
+import { EventDossier } from './components/EventDossier';
+import { MapWorkspace, type SandboxMode } from './components/MapWorkspace';
+import { SandboxToolbar } from './components/SandboxToolbar';
+import { ScenarioDrawer } from './components/ScenarioDrawer';
+import { TimelineScrubber } from './components/TimelineScrubber';
+import { WarRoom, type EngineStatus } from './components/WarRoom';
+import { SCENARIOS, SCENARIO_BY_ID } from './data/scenarios';
+import type {
+  Corridor,
+  CorridorMode,
+  Decision,
+  DecisionChoice,
+  DiploAction,
+  EventPin,
+  Gauge,
+  Hub,
+  Scenario,
+} from './data/types';
+import { callJson } from './lib/api';
+import { playChime } from './lib/audio';
+import { choicesFromShare, encodeState, parseHash, shareUrl } from './lib/encode';
+import { haversineKm } from './lib/geo';
+import { generateDispatch, type DispatchArticle } from './sim/dispatch';
+import { solveScenarioDiplomacy, type DiplomacyResult } from './sim/diplomacy';
+import {
+  MONSOON_LABEL,
+  enginePayload,
+  simulate,
+  sparkline,
+  type Monsoon,
+  type SparkPoint,
+} from './sim/econ';
+import { buildHydroNetwork, solveHydro, type HydroResult } from './sim/hydro';
+import {
+  applyChoice,
+  branchTree,
+  divergenceFromHistory,
+  historicalChoices,
+  optionLabel,
+  pathKey,
+  type BranchNode,
+} from './sim/timeline';
+
+interface Boot {
+  scenarioId: string;
+  year: number;
+  path: DecisionChoice[];
+}
+
+function readBoot(): Boot {
+  const fallback = SCENARIO_BY_ID['grand-trunk'] ?? SCENARIOS[0];
+  const hash = typeof window !== 'undefined' ? window.location.hash : '';
+  const share = parseHash(hash);
+  if (share && SCENARIO_BY_ID[share.s]) {
+    const scenario = SCENARIO_BY_ID[share.s];
+    const path = choicesFromShare(share).filter((c) => {
+      const decision = scenario.decisions.find((d) => d.id === c.decisionId);
+      return decision?.options.some((o) => o.id === c.optionId);
+    });
+    const year = Math.min(scenario.range[1], Math.max(scenario.range[0], Math.round(share.y)));
+    return { scenarioId: scenario.id, year, path };
+  }
+  return { scenarioId: fallback.id, year: fallback.startYear, path: [] };
+}
+
+function downloadFile(filename: string, content: string, mime: string): void {
+  const blob = new Blob([content], { type: mime });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+const fmtInt = (n: number) => new Intl.NumberFormat('en-IN', { maximumFractionDigits: 0 }).format(n);
+
+interface EconEcho {
+  tradeVolume?: number;
+  maxUtilization?: number;
+}
+
+interface OracleResponse {
+  article?: Partial<DispatchArticle>;
+}
+
+export default function App() {
+  const [boot] = useState(readBoot);
+  const [scenarioId, setScenarioId] = useState(boot.scenarioId);
+  const [year, setYearState] = useState(boot.year);
+  const [path, setPath] = useState<DecisionChoice[]>(boot.path);
+  const [visited, setVisited] = useState<DecisionChoice[][]>(() => (boot.path.length ? [[], boot.path] : [[]]));
+  const [playing, setPlaying] = useState(false);
+  const [speed, setSpeed] = useState(1);
+  const [openDecision, setOpenDecision] = useState<Decision | null>(null);
+  const [panel, setPanel] = useState<'scenarios' | 'branches' | 'warroom' | null>(null);
+  const [dossier, setDossier] = useState<Hub | null>(null);
+  const [eventDossier, setEventDossier] = useState<EventPin | null>(null);
+  const [dispatch, setDispatch] = useState<DispatchArticle | null>(null);
+  const [dispatchOpen, setDispatchOpen] = useState(false);
+  const [oracleBusy, setOracleBusy] = useState(false);
+  const [toast, setToast] = useState<string | null>(null);
+  const [ghost, setGhost] = useState(true);
+  const [monsoon, setMonsoon] = useState<Monsoon>('normal');
+  const [dams, setDams] = useState<string[]>([]);
+  const [gauge, setGauge] = useState<Gauge | 'auto'>('auto');
+  const [diploFixed, setDiploFixed] = useState<Record<string, DiploAction>>({});
+  const [compareKeys, setCompareKeys] = useState<string[]>([]);
+  const [flyTarget, setFlyTarget] = useState<{ lon: number; lat: number; zoom?: number; key: number } | null>(null);
+  const [sandboxMode, setSandboxMode] = useState<SandboxMode>('idle');
+  const [corridorMode, setCorridorMode] = useState<CorridorMode>('rail');
+  const [sandboxHubs, setSandboxHubs] = useState<Hub[]>([]);
+  const [sandboxCorridors, setSandboxCorridors] = useState<Corridor[]>([]);
+  const [pendingHub, setPendingHub] = useState<Hub | null>(null);
+  const [sound, setSound] = useState(false);
+  const [engines, setEngines] = useState<EngineStatus>({ econ: 'local', hydro: 'local', diplomacy: 'local', timeline: 'local' });
+  const [remoteHydro, setRemoteHydro] = useState<HydroResult | null>(null);
+  const [remoteDiplomacy, setRemoteDiplomacy] = useState<DiplomacyResult | null>(null);
+  const dismissed = useRef<Set<string>>(new Set());
+
+  const baseScenario = SCENARIO_BY_ID[scenarioId] ?? SCENARIOS[0];
+  const scenario = useMemo<Scenario>(() => {
+    if (!baseScenario.sandbox) return baseScenario;
+    return {
+      ...baseScenario,
+      hubs: [...baseScenario.hubs, ...sandboxHubs],
+      corridors: [...baseScenario.corridors, ...sandboxCorridors],
+    };
+  }, [baseScenario, sandboxHubs, sandboxCorridors]);
+
+  const setYear = useCallback(
+    (next: number) => {
+      setYearState(Math.min(scenario.range[1], Math.max(scenario.range[0], Math.round(next))));
+    },
+    [scenario.range],
+  );
+
+  const sim = useMemo(
+    () => simulate(scenario, year, path, { monsoon, dams, gauge }),
+    [scenario, year, path, monsoon, dams, gauge],
+  );
+  const historicalPath = useMemo(() => historicalChoices(scenario, year), [scenario, year]);
+  const ghostSim = useMemo(
+    () => (ghost ? simulate(scenario, year, historicalPath, { monsoon, dams, gauge }) : null),
+    [ghost, scenario, year, historicalPath, monsoon, dams, gauge],
+  );
+
+  const hydroNetwork = useMemo(
+    () => buildHydroNetwork(scenario, { monsoon, dams, gauge }),
+    [scenario, monsoon, dams, gauge],
+  );
+  const localHydro = useMemo(() => solveHydro(hydroNetwork), [hydroNetwork]);
+  const hydro = remoteHydro ?? localHydro;
+
+  const localDiplomacy = useMemo(() => solveScenarioDiplomacy(scenario, diploFixed), [scenario, diploFixed]);
+  const diplomacy = remoteDiplomacy ?? localDiplomacy;
+
+  const branchRoot = useMemo(() => branchTree(scenario, visited), [scenario, visited]);
+  const activeKey = pathKey(path);
+  const divergence = useMemo(() => divergenceFromHistory(scenario, path, year), [scenario, path, year]);
+
+  const comparison = useMemo<CompareStat[]>(() => {
+    if (compareKeys.length !== 2) return [];
+    return compareKeys.map((key) => {
+      const branchPath = visited.find((p) => pathKey(p) === key) ?? [];
+      const s = simulate(scenario, year, branchPath, { monsoon, dams, gauge });
+      const div = divergenceFromHistory(scenario, branchPath, year);
+      const last = branchPath[branchPath.length - 1];
+      const label = last
+        ? `${branchPath.length} fork${branchPath.length > 1 ? 's' : ''} · ${optionLabel(scenario, last.decisionId, last.optionId)}`
+        : 'Recorded history';
+      return {
+        key,
+        label,
+        divergence: div.score,
+        gdpIndex: s.metrics.gdpIndex,
+        tradeVolume: s.metrics.tradeVolume,
+        prosperity: s.metrics.avgProsperity,
+      };
+    });
+  }, [compareKeys, visited, scenario, year, monsoon, dams, gauge]);
+
+  const sparkAlt = useMemo<SparkPoint[]>(
+    () => (panel === 'warroom' ? sparkline(scenario, path, { monsoon, dams, gauge }, 5) : []),
+    [panel, scenario, path, monsoon, dams, gauge],
+  );
+  const sparkHist = useMemo<SparkPoint[]>(
+    () =>
+      panel === 'warroom'
+        ? sparkline(scenario, historicalChoices(scenario, scenario.range[1]), { monsoon, dams, gauge }, 5)
+        : [],
+    [panel, scenario, monsoon, dams, gauge],
+  );
+
+  useEffect(() => {
+    setVisited((v) => (v.some((p) => pathKey(p) === activeKey) ? v : [...v, path]));
+  }, [path, activeKey]);
+
+  useEffect(() => {
+    if (!playing) return;
+    const timer = window.setInterval(() => {
+      setYearState((y) => Math.min(scenario.range[1], y + speed));
+    }, 420);
+    return () => window.clearInterval(timer);
+  }, [playing, speed, scenario.range]);
+
+  useEffect(() => {
+    if (playing && year >= scenario.range[1]) setPlaying(false);
+  }, [playing, year, scenario.range]);
+
+  const previousYear = useRef(year);
+  useEffect(() => {
+    const prev = previousYear.current;
+    previousYear.current = year;
+    if (!playing) return;
+    const crossed = scenario.decisions.find(
+      (d) =>
+        d.year > prev &&
+        d.year <= year &&
+        !path.some((c) => c.decisionId === d.id) &&
+        !dismissed.current.has(d.id),
+    );
+    if (crossed) {
+      setPlaying(false);
+      setYearState(crossed.year);
+      setOpenDecision(crossed);
+    }
+  }, [year, playing, scenario, path]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    window.history.replaceState(null, '', `#s=${encodeState(scenarioId, year, path)}`);
+  }, [scenarioId, year, path]);
+
+  useEffect(() => {
+    if (!toast) return;
+    const timer = window.setTimeout(() => setToast(null), 4200);
+    return () => window.clearTimeout(timer);
+  }, [toast]);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (target && ['INPUT', 'TEXTAREA', 'SELECT', 'BUTTON'].includes(target.tagName)) return;
+      if (e.code === 'Space') {
+        e.preventDefault();
+        setPlaying((p) => !p);
+      } else if (e.key === 'ArrowRight') {
+        setYear(year + 10);
+      } else if (e.key === 'ArrowLeft') {
+        setYear(year - 10);
+      } else if (e.key.toLowerCase() === 'b') {
+        setPanel((p) => (p === 'branches' ? null : 'branches'));
+      } else if (e.key.toLowerCase() === 'g') {
+        setGhost((g) => !g);
+      } else if (e.key === 'Escape') {
+        setOpenDecision(null);
+        setPanel(null);
+        setDossier(null);
+        setEventDossier(null);
+        setDispatchOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [year, setYear]);
+
+  useEffect(() => {
+    let alive = true;
+    (async () => {
+      try {
+        const mod = (await import(
+          /* @vite-ignore */ `${import.meta.env.BASE_URL}wasm/chronicle_atlas.js`
+        )) as { default?: () => Promise<unknown>; timeline_hash?: (s: string) => string };
+        if (typeof mod.default === 'function') await mod.default();
+        if (alive && typeof mod.timeline_hash === 'function') {
+          setEngines((e) => ({ ...e, timeline: 'wasm' }));
+        }
+      } catch {
+        // Rust/Wasm bundle not built in this checkout; TS fallback is authoritative.
+      }
+    })();
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (panel !== 'warroom') return;
+    let alive = true;
+    const payload = enginePayload(scenario, year, path, { monsoon, dams, gauge });
+    callJson<EconEcho>('/api/go/sim-engine', payload).then((res) => {
+      if (!alive) return;
+      const agrees =
+        res &&
+        typeof res.tradeVolume === 'number' &&
+        Math.abs(res.tradeVolume - sim.metrics.tradeVolume) <= Math.max(2, sim.metrics.tradeVolume * 0.03);
+      setEngines((e) => ({ ...e, econ: agrees ? 'go' : 'local' }));
+    });
+    return () => {
+      alive = false;
+    };
+  }, [panel, scenario, year, path, monsoon, dams, gauge, sim.metrics.tradeVolume]);
+
+  useEffect(() => {
+    if (panel !== 'warroom') {
+      setRemoteHydro(null);
+      return;
+    }
+    let alive = true;
+    setRemoteHydro(null);
+    callJson<HydroResult>('/api/go/hydro-rail-flow', { network: hydroNetwork }).then((res) => {
+      if (!alive) return;
+      if (res && typeof res.maxFlow === 'number' && res.unmet) {
+        setRemoteHydro(res);
+        setEngines((e) => ({ ...e, hydro: 'go' }));
+      } else {
+        setEngines((e) => ({ ...e, hydro: 'local' }));
+      }
+    });
+    return () => {
+      alive = false;
+    };
+  }, [panel, hydroNetwork]);
+
+  useEffect(() => {
+    if (panel !== 'warroom') {
+      setRemoteDiplomacy(null);
+      return;
+    }
+    let alive = true;
+    setRemoteDiplomacy(null);
+    callJson<DiplomacyResult>('/api/py/diplomacy_solver', {
+      factions: scenario.factions,
+      fixed: diploFixed,
+    }).then((res) => {
+      if (!alive) return;
+      if (res && res.actions && res.utilities) {
+        setRemoteDiplomacy(res);
+        setEngines((e) => ({ ...e, diplomacy: 'py' }));
+      } else {
+        setEngines((e) => ({ ...e, diplomacy: 'local' }));
+      }
+    });
+    return () => {
+      alive = false;
+    };
+  }, [panel, scenario.factions, diploFixed]);
+
+  const selectScenario = (id: string) => {
+    const next = SCENARIO_BY_ID[id];
+    if (!next) return;
+    setScenarioId(id);
+    setYearState(next.startYear);
+    setPath([]);
+    setVisited([[]]);
+    setPlaying(false);
+    setOpenDecision(null);
+    setPanel(null);
+    setDossier(null);
+    setEventDossier(null);
+    setCompareKeys([]);
+    setDiploFixed({});
+    setDams([]);
+    setMonsoon('normal');
+    setGauge('auto');
+    setSandboxMode('idle');
+    setPendingHub(null);
+    setDispatch(null);
+    dismissed.current.clear();
+  };
+
+  const openDecisionFor = (decision: Decision) => {
+    dismissed.current.delete(decision.id);
+    setYear(decision.year);
+    setOpenDecision(decision);
+    setPanel(null);
+  };
+
+  const chooseOption = (optionId: string) => {
+    if (!openDecision) return;
+    const option = openDecision.options.find((o) => o.id === optionId);
+    if (!option) return;
+    const next = applyChoice(scenario, path, openDecision, optionId);
+    const nextYear = Math.max(year, openDecision.year);
+    setPath(next);
+    setYearState(nextYear);
+    setOpenDecision(null);
+    setPlaying(false);
+    if (!option.historical) {
+      const nextSim = simulate(scenario, nextYear, next, { monsoon, dams, gauge });
+      setDispatch(generateDispatch(scenario, nextYear, next, nextSim.metrics));
+      setDispatchOpen(true);
+    }
+    if (sound) playChime('fork');
+  };
+
+  const openDispatch = () => {
+    setDispatch(generateDispatch(scenario, year, path, sim.metrics));
+    setDispatchOpen(true);
+  };
+
+  const consultOracle = async () => {
+    if (!dispatch) return;
+    setOracleBusy(true);
+    const res = await callJson<OracleResponse>(
+      '/api/dispatch',
+      {
+        scenarioId,
+        year,
+        masthead: dispatch.masthead,
+        headline: dispatch.headline,
+        subhead: dispatch.subhead,
+        paragraphs: dispatch.paragraphs,
+        telegraph: dispatch.telegraph,
+        cable: dispatch.cable,
+      },
+      9000,
+    );
+    setOracleBusy(false);
+    if (res?.article) {
+      setDispatch((d) => (d ? { ...d, ...res.article, source: 'oracle' } : d));
+    } else {
+      setToast('The oracle is silent. The archive edition stands.');
+    }
+  };
+
+  const onShare = async () => {
+    const url = shareUrl(scenarioId, year, path);
+    try {
+      await navigator.clipboard.writeText(url);
+      setToast('Share link copied to clipboard.');
+    } catch {
+      setToast(url);
+    }
+  };
+
+  const snapshot = () => ({
+    app: 'Chronicle · Atlas',
+    scenario: scenario.title,
+    scenarioId,
+    year,
+    branch: activeKey,
+    hash: sim.hash,
+    decisions: path.map((c) => ({
+      decisionId: c.decisionId,
+      decision: scenario.decisions.find((d) => d.id === c.decisionId)?.title,
+      optionId: c.optionId,
+      option: optionLabel(scenario, c.decisionId, c.optionId),
+    })),
+    metrics: sim.metrics,
+    hydrology: { monsoon, dams, gauge, maxFlow: hydro.maxFlow, conserved: hydro.conserved },
+    diplomacy: { equilibrium: diplomacy.equilibrium, blocs: diplomacy.blocs, actions: diplomacy.actions },
+    engines,
+  });
+
+  const exportJson = () => {
+    downloadFile(
+      `chronicle-atlas-${scenarioId}-${year}.json`,
+      JSON.stringify(snapshot(), null, 2),
+      'application/json',
+    );
+    setToast('Chronicle JSON exported.');
+  };
+
+  const exportMarkdown = () => {
+    const article = generateDispatch(scenario, year, path, sim.metrics);
+    const recorded = ghostSim?.metrics ?? sim.metrics;
+    const md = [
+      `# Chronicle · Atlas - Chronicle Report`,
+      '',
+      `**Scenario:** ${scenario.title} (${scenario.era})`,
+      `**Year:** ${year}`,
+      `**Branch:** \`${activeKey}\` · timeline hash \`${sim.hash}\``,
+      `**Engines:** trade ${engines.econ === 'go' ? 'Go' : 'TS'}, hydrology ${engines.hydro === 'go' ? 'Go' : 'TS'}, diplomacy ${engines.diplomacy === 'py' ? 'Python' : 'TS'}, timeline ${engines.timeline === 'wasm' ? 'Rust/Wasm' : 'TS'}`,
+      '',
+      '## Decisions Taken',
+      ...(path.length
+        ? path.map(
+            (c) =>
+              `- **${scenario.decisions.find((d) => d.id === c.decisionId)?.year ?? ''} · ${scenario.decisions.find((d) => d.id === c.decisionId)?.title ?? c.decisionId}** → ${optionLabel(scenario, c.decisionId, c.optionId)}`,
+          )
+        : ['- None. You are still on the recorded timeline.']),
+      '',
+      '## Ledger',
+      '',
+      '| Metric | Alternate | Recorded |',
+      '| --- | ---: | ---: |',
+      `| GDP index | ${fmtInt(sim.metrics.gdpIndex)} | ${fmtInt(recorded.gdpIndex)} |`,
+      `| Trade volume | ${sim.metrics.tradeVolume.toFixed(1)} | ${recorded.tradeVolume.toFixed(1)} |`,
+      `| Average prosperity | ${sim.metrics.avgProsperity.toFixed(1)} | ${recorded.avgProsperity.toFixed(1)} |`,
+      `| Famine risk | ${(sim.metrics.famineRisk * 100).toFixed(0)}% | ${(recorded.famineRisk * 100).toFixed(0)}% |`,
+      `| Water stress | ${(sim.metrics.waterStress * 100).toFixed(0)}% | ${(recorded.waterStress * 100).toFixed(0)}% |`,
+      `| Peak corridor load | ${(sim.metrics.maxUtilization * 100).toFixed(0)}% | ${(recorded.maxUtilization * 100).toFixed(0)}% |`,
+      '',
+      '## Conditions',
+      `- Monsoon: ${MONSOON_LABEL[monsoon]}`,
+      `- Barrages: ${dams.length ? dams.join(', ') : 'none'}`,
+      `- Rail gauge: ${gauge}`,
+      `- Divergence from recorded history: ${(divergence.score * 100).toFixed(0)}%`,
+      '',
+      '## Front Page',
+      `### ${article.headline}`,
+      `_${article.subhead}_`,
+      '',
+      ...article.paragraphs.map((p) => `${p}\n`),
+      '## Diplomatic Cable',
+      '```text',
+      article.cable,
+      '```',
+      '',
+      `_Generated by Chronicle · Atlas at ${new Date().toISOString()}._`,
+    ].join('\n');
+    downloadFile(`chronicle-report-${scenarioId}-${year}.md`, md, 'text/markdown');
+    setToast('Chronicle report exported.');
+  };
+
+  const onHubClick = (hub: Hub) => {
+    if (scenario.sandbox && sandboxMode === 'draw-corridor') {
+      if (!pendingHub) {
+        setPendingHub(hub);
+        return;
+      }
+      if (pendingHub.id === hub.id) {
+        setPendingHub(null);
+        return;
+      }
+      const corridor: Corridor = {
+        id: `sb-c-${sandboxCorridors.length + 1}`,
+        from: pendingHub.id,
+        to: hub.id,
+        mode: corridorMode,
+        lengthKm: Math.max(40, Math.round(haversineKm(pendingHub, hub))),
+        capacity: 60,
+        tariff: 0.04,
+        historical: false,
+      };
+      setSandboxCorridors((cs) => [...cs, corridor]);
+      setPendingHub(null);
+      return;
+    }
+    setDossier(hub);
+    setEventDossier(null);
+    setFlyTarget({ lon: hub.lon, lat: hub.lat, zoom: 6.5, key: Date.now() });
+  };
+
+  const onMapClick = useCallback(
+    (lon: number, lat: number) => {
+      if (!scenario.sandbox || sandboxMode !== 'add-hub') return;
+      const n = sandboxHubs.length + 1;
+      const hub: Hub = {
+        id: `sb-hub-${n}`,
+        name: `New Hub ${n}`,
+        lon,
+        lat,
+        basePop: 400,
+        baseWealth: 50,
+        kind: 'city',
+        region: 'Sandbox',
+        blurb: 'A hub founded by the reader on the open map, with no recorded history to constrain it.',
+      };
+      setSandboxHubs((hs) => [...hs, hub]);
+    },
+    [scenario.sandbox, sandboxMode, sandboxHubs.length],
+  );
+
+  const onEvent = (event: EventPin) => {
+    setYear(event.year);
+    setEventDossier(event);
+    setDossier(null);
+    const hub = event.hubId ? scenario.hubs.find((h) => h.id === event.hubId) : undefined;
+    if (hub) setFlyTarget({ lon: hub.lon, lat: hub.lat, zoom: 6.2, key: Date.now() });
+  };
+
+  const toggleDam = (id: string) => {
+    setDams((d) => (d.includes(id) ? d.filter((x) => x !== id) : [...d, id]));
+  };
+
+  const setDiplo = (id: string, action: DiploAction | null) => {
+    setDiploFixed((f) => {
+      const next = { ...f };
+      if (action) next[id] = action;
+      else delete next[id];
+      return next;
+    });
+  };
+
+  const toggleCompare = (node: BranchNode) => {
+    if (node.path.length === 0) return;
+    setCompareKeys((keys) =>
+      keys.includes(node.key) ? keys.filter((k) => k !== node.key) : keys.length >= 2 ? keys : [...keys, node.key],
+    );
+  };
+
+  const activateBranch = (branchPath: DecisionChoice[]) => {
+    setPath(branchPath);
+    const lastYear = Math.max(
+      scenario.startYear,
+      ...branchPath.map((c) => scenario.decisions.find((d) => d.id === c.decisionId)?.year ?? scenario.startYear),
+    );
+    setYearState((y) => Math.max(y, lastYear));
+    setOpenDecision(null);
+  };
+
+  const currentOptionId = openDecision
+    ? path.find((c) => c.decisionId === openDecision.id)?.optionId
+    : undefined;
+
+  const pendingHubName = pendingHub?.name;
+
+  return (
+    <div className="app">
+      <header className="masthead">
+        <div className="brand">
+          <span className="brand-mark" aria-hidden>◈</span>
+          <div>
+            <h1>Chronicle · Atlas</h1>
+            <p>A studio of counterfactual geography</p>
+          </div>
+        </div>
+        <button type="button" className="scenario-switch" onClick={() => setPanel('scenarios')}>
+          <span className="kicker">{scenario.era}</span>
+          <span className="scenario-name">{scenario.title}</span>
+          <span className="caret" aria-hidden>▾</span>
+        </button>
+        <nav className="masthead-actions" aria-label="Workspace">
+          <button type="button" className="text-button" onClick={() => setPanel('scenarios')}>Library</button>
+          <button type="button" className="text-button" onClick={() => setPanel('branches')}>Branches</button>
+          <button type="button" className="text-button" onClick={() => setPanel('warroom')}>War Room</button>
+          <button type="button" className="text-button" onClick={openDispatch}>Dispatch</button>
+          <button type="button" className="text-button" onClick={onShare}>Share</button>
+          <button
+            type="button"
+            className="icon-button sound-toggle"
+            aria-label={sound ? 'Mute procedural audio' : 'Enable procedural audio'}
+            aria-pressed={sound}
+            onClick={() => {
+              const next = !sound;
+              setSound(next);
+              if (next) playChime('open');
+            }}
+          >
+            {sound ? '♪' : '♪̸'}
+          </button>
+        </nav>
+      </header>
+
+      <main className="workspace">
+        <MapWorkspace
+          scenario={scenario}
+          sim={sim}
+          ghostSim={ghostSim}
+          ghost={ghost}
+          year={year}
+          pathChoices={path}
+          sandboxMode={scenario.sandbox ? sandboxMode : 'idle'}
+          flyTarget={flyTarget}
+          onHubClick={onHubClick}
+          onDecisionClick={openDecisionFor}
+          onMapClick={onMapClick}
+        />
+
+        <section className="atlas-readout" aria-label="Current atlas readout">
+          <div className="readout-branch">
+            <span className="kicker">Branch</span>
+            <strong>{path.length ? `${path.length} fork${path.length > 1 ? 's' : ''} · ${activeKey}` : 'Recorded history'}</strong>
+            <span className="divergence-inline">{(divergence.score * 100).toFixed(0)}% divergent</span>
+          </div>
+          <div className="readout-metrics">
+            <span>GDP <b>{fmtInt(sim.metrics.gdpIndex)}</b></span>
+            <span>Trade <b>{sim.metrics.tradeVolume.toFixed(1)}</b></span>
+            <span>Prosperity <b>{sim.metrics.avgProsperity.toFixed(1)}</b></span>
+            <span className={`monsoon-chip monsoon-${monsoon}`}>{MONSOON_LABEL[monsoon]}</span>
+          </div>
+          <div className="readout-legend">
+            <span><i className="line-swatch alt" /> your routes</span>
+            <span><i className="line-swatch ghost" /> recorded ghost</span>
+            <span><i className="line-swatch river" /> river basins</span>
+            <button type="button" className={`chip tiny ${ghost ? 'active' : ''}`} onClick={() => setGhost((g) => !g)}>
+              Ghost {ghost ? 'on' : 'off'}
+            </button>
+          </div>
+        </section>
+
+        {scenario.sandbox && (
+          <SandboxToolbar
+            mode={sandboxMode}
+            corridorMode={corridorMode}
+            pendingHubName={pendingHubName}
+            hubCount={scenario.hubs.length}
+            corridorCount={scenario.corridors.length}
+            onMode={(m) => {
+              setSandboxMode(m);
+              setPendingHub(null);
+            }}
+            onCorridorMode={setCorridorMode}
+            onCancel={() => {
+              setSandboxMode('idle');
+              setPendingHub(null);
+            }}
+          />
+        )}
+
+        <TimelineScrubber
+          scenario={scenario}
+          year={year}
+          playing={playing}
+          speed={speed}
+          choices={path}
+          onYear={setYear}
+          onTogglePlay={() => setPlaying((p) => !p)}
+          onSpeed={setSpeed}
+          onEvent={onEvent}
+          onDecision={(id) => {
+            const decision = scenario.decisions.find((d) => d.id === id);
+            if (decision) openDecisionFor(decision);
+          }}
+        />
+
+        <p className="attribution">
+          © OpenMapTiles · © OpenStreetMap contributors · Tiles: OpenFreeMap · Simulation figures are fictional.
+        </p>
+
+        {panel === 'scenarios' && (
+          <ScenarioDrawer
+            scenarios={SCENARIOS}
+            activeId={scenarioId}
+            onSelect={selectScenario}
+            onClose={() => setPanel(null)}
+          />
+        )}
+
+        {panel === 'branches' && (
+          <BranchTreePanel
+            scenario={scenario}
+            root={branchRoot}
+            activeKey={activeKey}
+            compareKeys={compareKeys}
+            comparison={comparison}
+            onActivate={activateBranch}
+            onToggleCompare={toggleCompare}
+            onRecorded={() => activateBranch([])}
+            onClose={() => setPanel(null)}
+          />
+        )}
+
+        {panel === 'warroom' && (
+          <WarRoom
+            scenario={scenario}
+            sim={sim}
+            ghostSim={ghostSim}
+            ghost={ghost}
+            year={year}
+            path={path}
+            diplomacy={diplomacy}
+            diploFixed={diploFixed}
+            hydro={hydro}
+            monsoon={monsoon}
+            dams={dams}
+            gauge={gauge}
+            sparkAlt={sparkAlt}
+            sparkHist={sparkHist}
+            divergence={divergence}
+            engines={engines}
+            onGhost={() => setGhost((g) => !g)}
+            onMonsoon={setMonsoon}
+            onToggleDam={toggleDam}
+            onGauge={setGauge}
+            onFixed={setDiplo}
+            onResetDiplo={() => setDiploFixed({})}
+            onExportJson={exportJson}
+            onExportMarkdown={exportMarkdown}
+            onClose={() => setPanel(null)}
+          />
+        )}
+
+        {dossier && (
+          <DossierDrawer
+            hub={dossier}
+            scenario={scenario}
+            sim={sim}
+            year={year}
+            onClose={() => setDossier(null)}
+            onFly={(hub) => setFlyTarget({ lon: hub.lon, lat: hub.lat, zoom: 6.8, key: Date.now() })}
+          />
+        )}
+
+        {eventDossier && (
+          <EventDossier
+            event={eventDossier}
+            scenario={scenario}
+            onClose={() => setEventDossier(null)}
+            onFly={(lon, lat) => setFlyTarget({ lon, lat, zoom: 6.4, key: Date.now() })}
+          />
+        )}
+
+        {openDecision && (
+          <DecisionPanel
+            decision={openDecision}
+            currentOptionId={currentOptionId}
+            onChoose={chooseOption}
+            onClose={() => {
+              dismissed.current.add(openDecision.id);
+              setOpenDecision(null);
+            }}
+          />
+        )}
+
+        {dispatchOpen && dispatch && (
+          <DispatchModal
+            article={dispatch}
+            oracleBusy={oracleBusy}
+            onOracle={consultOracle}
+            onClose={() => setDispatchOpen(false)}
+          />
+        )}
+
+        {toast && (
+          <div className="toast" role="status">
+            {toast}
+          </div>
+        )}
+      </main>
+    </div>
+  );
+}
