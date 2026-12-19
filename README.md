@@ -6,6 +6,8 @@ Open the app and you are on a full-screen archival map of the subcontinent. Choo
 
 Built as a polyglot application: TypeScript/React (UI), Go (network engines), Rust/Wasm (timeline diff + spatial influence), Python (counterfactuals + diplomacy), with TypeScript fallbacks so every feature works even when a serverless runtime or toolchain is absent.
 
+**Live:** https://chronicle-atlas.vercel.app · **Source:** https://github.com/creatorofonlinestuff/chronicle-atlas
+
 ---
 
 ## What it does
