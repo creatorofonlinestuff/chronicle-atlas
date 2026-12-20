@@ -104,9 +104,9 @@ The app is zero-key by design. Optional variables (see `.env.example`):
 | --- | --- | --- |
 | `GEMINI_API_KEY` | no | Enables Gemini dispatch generation |
 | `OPENROUTER_API_KEY` | no | Enables OpenRouter dispatch generation |
-| `OPENROUTER_MODEL` | no | OpenRouter model id (defaults to `openrouter/auto`) |
+| `OPENROUTER_MODEL` | no | OpenRouter model id (defaults to `openrouter/auto`; the free model catalogue rotates) |
 
-Never commit real values. Add them to Vercel with `vercel env add GEMINI_API_KEY`.
+Never commit real values. Add them to Vercel with `vercel env add GEMINI_API_KEY` (stdin, `--sensitive`). If the OpenRouter account has no credits, point `OPENROUTER_MODEL` at a currently available free model; otherwise the archive edition is returned.
 
 ---
 
