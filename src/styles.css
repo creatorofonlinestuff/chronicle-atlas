@@ -4791,3 +4791,120 @@ select:focus-visible {
     right: 8px;
   }
 }
+
+/* ---------- cipher ledger ---------- */
+
+.cipher-ledger {
+  display: grid;
+  gap: 10px;
+}
+
+.cipher-block {
+  display: grid;
+  gap: 7px;
+  padding: 10px;
+  border: 1px solid var(--war-hairline);
+  background: rgba(250, 243, 232, 0.025);
+}
+
+.cipher-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.cipher-head .kicker {
+  margin: 0;
+}
+
+.cipher-hex {
+  display: block;
+  padding: 7px 8px;
+  font-family: var(--mono);
+  font-size: 8.5px;
+  line-height: 1.6;
+  letter-spacing: 0.02em;
+  color: var(--war-gold);
+  background: #0b0908;
+  border-left: 2px solid var(--war-gold);
+  overflow-wrap: anywhere;
+}
+
+.cipher-field {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  font-family: var(--mono);
+  font-size: 8px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: rgba(250, 243, 232, 0.5);
+}
+
+.cipher-field code {
+  font-family: var(--mono);
+  color: var(--war-parchment);
+  text-transform: none;
+  letter-spacing: 0;
+}
+
+.cosigner-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 3px;
+}
+
+.cosigner-list li {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 3px 0;
+  font-family: var(--mono);
+  font-size: 8px;
+  border-bottom: 1px dotted var(--war-hairline-soft);
+}
+
+.cosigner-name {
+  color: var(--war-gold);
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+}
+
+.cipher-actions {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.cipher-envelope {
+  font-family: var(--mono);
+  font-size: 8px;
+  line-height: 1.5;
+}
+
+.cipher-status {
+  margin: 0;
+  font-family: var(--mono);
+  font-size: 8px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #fb9b9b;
+}
+
+.cipher-status.pos {
+  color: #7dd3a8;
+}
+
+.war-room .ui-tabs-list {
+  flex-wrap: wrap;
+}
+
+.war-room .ui-tabs-trigger {
+  flex: 1 1 auto;
+  padding: 6px 4px;
+  font-size: 7px;
+  letter-spacing: 0.05em;
+}

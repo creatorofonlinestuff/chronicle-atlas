@@ -83,3 +83,10 @@ Captured with `scripts/visual-audit.mjs` (Playwright, Chromium) at `1440x900` an
 - **Equation popovers** - every model card, model index row and shock-preview row opens "How this is calculated" in a Radix popover with the exact equation, interpretation, variable legend and engine badge; equations never sit on the map.
 - **Issues found and fixed during the audit** - the mobile War Room inherited a `40vw` width from the desktop rule (fixed to full width under `860px`); the dock overlapped open drawers (now hidden while panels are open); the cmdk search input swallows the first Escape, so the audit closes sheets explicitly.
 - Known dev-only noise: the MapLibre worker is copied only during `npm run build`, so `vite dev` logs a worker 404 and the map canvas stays blank in dev captures. Production output is unaffected.
+
+## 2026-12-20 · Poseidon / BLS / sealed-branch captures
+
+- `docs/visual-audit/poseidon-cipher-war-room-1440x900.png` - War Room Cipher tab with the Poseidon branch commitment, parent-linked DAG node, BLS12-381 aggregate attestation and the Ascon-128a + XChaCha20-Poly1305 seal form.
+- `docs/visual-audit/models-observatory-1440x900.png` - the 34-model observatory sheet unchanged.
+- `docs/visual-audit/workspace-390x844.png` - mobile command dock and scrubber with no clipping.
+

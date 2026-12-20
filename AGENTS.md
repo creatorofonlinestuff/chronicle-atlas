@@ -98,3 +98,13 @@ Updated test tallies: Vitest 190, pytest 57, Go 34, Rust 9 (Rust requires a tool
 - `docs/assets/` is append-only; add captures rather than deleting them.
 
 Updated test tallies: Vitest 223, pytest 57, Go 34, Rust 9 (Rust requires a toolchain).
+
+## Cryptographic ledger additions
+
+- `src/lib/poseidon.ts` - Poseidon sponge (width 3, rate 2, capacity 1, 8 full + 57 partial rounds, x^5) over the BLS12-381 scalar field using `@noble/curves/abstract/poseidon.js`; exports `branchCommitment` and `commitDagNode`.
+- `src/lib/bls.ts` - BLS12-381 short-signature aggregate attestations via `@noble/curves/bls12-381.js`; author keys derive deterministically from author ids (a studio convenience, not secret storage).
+- `src/lib/ascon.ts` - Ascon-AEAD128 (Ascon-128a) implemented in-repo and validated against the official ascon-c KATs; paired with XChaCha20-Poly1305 in `src/lib/seal.ts` for sealed scenario envelopes.
+- The War Room has a fifth **Cipher** tab (`src/components/CipherLedger.tsx`) that shows the commitments, cosigners and seal round-trip.
+
+Updated test tallies: Vitest 242, pytest 57, Go 34, Rust 9.
+

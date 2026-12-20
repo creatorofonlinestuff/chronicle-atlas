@@ -1,4 +1,4 @@
-import { useState } from 'react';
+﻿import { useState } from 'react';
 import { Activity, GitCompare, Handshake, Waves, X } from 'lucide-react';
 import type {
   DecisionChoice,
@@ -14,6 +14,7 @@ import type { ModelResult } from '../sim/modelIndex';
 import type { Divergence } from '../sim/timeline';
 import { MathInspector } from './MathInspector';
 import { ModelGrid } from './ModelGrid';
+import { CipherLedger } from './CipherLedger';
 import { Sparkline } from './Sparkline';
 import { Badge } from './ui/badge';
 import { Tabs, TabsList, TabsTrigger } from './ui/tabs';
@@ -54,7 +55,7 @@ interface WarRoomProps {
   onClose: () => void;
 }
 
-type Tab = 'diff' | 'hydro' | 'diplomacy' | 'models';
+type Tab = 'diff' | 'hydro' | 'diplomacy' | 'models' | 'cipher';
 
 const fmtInt = (n: number) => new Intl.NumberFormat('en-IN', { maximumFractionDigits: 0 }).format(n);
 const fmt1 = (n: number) => n.toFixed(1);
@@ -87,7 +88,7 @@ export function WarRoom(props: WarRoomProps) {
   const engineChip = (label: string, lang: string, remote: boolean, Icon: typeof Activity) => (
     <Badge key={label} variant={remote ? 'gold' : 'outline'} className={`engine-chip ${remote ? 'remote' : ''}`}>
       <Icon size={10} strokeWidth={1.9} aria-hidden />
-      {label} · {remote ? lang : 'TS fallback'}
+      {label} Â· {remote ? lang : 'TS fallback'}
     </Badge>
   );
 
@@ -95,7 +96,7 @@ export function WarRoom(props: WarRoomProps) {
     <aside className="drawer war-room dark-panel" aria-label="War room">
       <div className="drawer-head">
         <div>
-          <p className="kicker">The War Room · {props.year}</p>
+          <p className="kicker">The War Room Â· {props.year}</p>
           <h2>Reality Diff & Engines</h2>
         </div>
         <button type="button" className="icon-button" onClick={props.onClose} aria-label="Close war room">
@@ -111,9 +112,9 @@ export function WarRoom(props: WarRoomProps) {
 
       <Tabs value={tab} onValueChange={(value) => setTab(value as Tab)}>
         <TabsList className="war-tabs" aria-label="War room sections">
-          {(['diff', 'hydro', 'diplomacy', 'models'] as Tab[]).map((t) => (
+          {(['diff', 'hydro', 'diplomacy', 'models', 'cipher'] as Tab[]).map((t) => (
             <TabsTrigger key={t} value={t} onClick={() => setTab(t)}>
-              {t === 'diff' ? 'Reality diff' : t === 'hydro' ? 'Hydrology' : t === 'diplomacy' ? 'Diplomacy' : `Models (${props.models.length})`}
+              {t === 'diff' ? 'Reality diff' : t === 'hydro' ? 'Hydrology' : t === 'diplomacy' ? 'Diplomacy' : t === 'cipher' ? 'Cipher' : `Models (${props.models.length})`}
             </TabsTrigger>
           ))}
         </TabsList>
@@ -134,13 +135,13 @@ export function WarRoom(props: WarRoomProps) {
               <div className="meter-fill gold" style={{ width: `${Math.min(100, props.divergence.score * 100)}%` }} />
             </div>
             <p className="muted">
-              {props.divergence.differing} decision(s) differ · timeline hashes {props.divergence.hashA} → {props.divergence.hashB} ·
+              {props.divergence.differing} decision(s) differ Â· timeline hashes {props.divergence.hashA} â†’ {props.divergence.hashB} Â·
               {' '}{props.divergence.hamming} bits apart
             </p>
           </div>
           <table className="metric-table">
             <thead>
-              <tr><th>Metric</th><th>Alternate</th><th>Recorded</th><th>Δ</th></tr>
+              <tr><th>Metric</th><th>Alternate</th><th>Recorded</th><th>Î”</th></tr>
             </thead>
             <tbody>
               {rows.map((r) => {
@@ -234,7 +235,7 @@ export function WarRoom(props: WarRoomProps) {
             <div><span className="stat-label">Max relief flow</span><span className="stat-value">{fmt1(props.hydro.maxFlow)}</span></div>
             <div><span className="stat-label">Demand</span><span className="stat-value">{fmt1(props.hydro.totalDemand)}</span></div>
             <div><span className="stat-label">Supply</span><span className="stat-value">{fmt1(props.hydro.totalSupply)}</span></div>
-            <div><span className="stat-label">Conservation</span><span className={`stat-value ${props.hydro.conserved ? 'pos' : 'neg'}`}>{props.hydro.conserved ? '✓ holds' : '✕ broken'}</span></div>
+            <div><span className="stat-label">Conservation</span><span className={`stat-value ${props.hydro.conserved ? 'pos' : 'neg'}`}>{props.hydro.conserved ? 'âœ“ holds' : 'âœ• broken'}</span></div>
           </div>
           <h3 className="section-title">Unmet Provincial Demand</h3>
           {Object.entries(props.hydro.unmet).filter(([, v]) => v > 0.5).length === 0 ? (
@@ -260,7 +261,7 @@ export function WarRoom(props: WarRoomProps) {
             </ul>
           )}
           <p className="muted small">
-            Dinic max-flow over basins, canals and rail links · {props.hydro.saturated.length} edge(s) at saturation ·{' '}
+            Dinic max-flow over basins, canals and rail links Â· {props.hydro.saturated.length} edge(s) at saturation Â·{' '}
             {props.monsoon === 'failure' ? 'monsoon runoff reduced to 55%' : props.monsoon === 'flood' ? 'flood runoff at 135%' : 'normal runoff'}.
           </p>
         </div>
@@ -270,7 +271,7 @@ export function WarRoom(props: WarRoomProps) {
         <div className="war-section">
           <div className="diplo-status">
             <span className={`badge ${props.diplomacy.equilibrium ? 'gold' : ''}`}>
-              {props.diplomacy.equilibrium ? `Nash equilibrium · ${props.diplomacy.rounds} rounds` : 'Cycling coalition · no pure equilibrium'}
+              {props.diplomacy.equilibrium ? `Nash equilibrium Â· ${props.diplomacy.rounds} rounds` : 'Cycling coalition Â· no pure equilibrium'}
             </span>
             <button type="button" className="secondary-button small" onClick={props.onResetDiplo}>
               Clear impositions
@@ -287,7 +288,7 @@ export function WarRoom(props: WarRoomProps) {
                     <span className="faction-name">{f.name}</span>
                     <span className="faction-action">
                       {ACTION_LABEL[action]}
-                      {fixed && <em> · imposed</em>}
+                      {fixed && <em> Â· imposed</em>}
                     </span>
                   </div>
                   <span className="faction-utility num">{props.diplomacy.utilities[f.id]?.toFixed(1)}</span>
@@ -340,6 +341,16 @@ export function WarRoom(props: WarRoomProps) {
             its exact equation and analytical reading.
           </p>
           <ModelGrid models={props.models} />
+        </div>
+      )}
+
+      {tab === 'cipher' && (
+        <div className="war-section">
+          <p className="muted small">
+            Branch commitments are algebraic Poseidon sponges over the BLS12-381 scalar field; cosigners attest with
+            aggregate BLS signatures and private branches seal under a double AEAD envelope.
+          </p>
+          <CipherLedger scenario={scenario} year={props.year} path={props.path} />
         </div>
       )}
 
