@@ -1,17 +1,18 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { BookOpen, FileText, GitBranch, Globe2, Ghost as GhostIcon, Newspaper, NotebookPen, Radar, ScrollText, Sigma, Swords, Waypoints, Zap } from 'lucide-react';
 import { BranchTreePanel, type CompareStat } from './components/BranchTreePanel';
+import { ArchiveSheet, type ArchiveTab } from './components/ArchiveSheet';
+import { CommandDock } from './components/CommandDock';
 import { DecisionPanel } from './components/DecisionPanel';
 import { DispatchModal } from './components/DispatchModal';
 import { DossierDrawer } from './components/DossierDrawer';
 import { EventDossier } from './components/EventDossier';
-import { FileAnalyzer } from './components/FileAnalyzer';
 import { MapWorkspace, type MapHandle, type MapOverlays, type SandboxMode } from './components/MapWorkspace';
+import { ModelsSheet } from './components/ModelsSheet';
 import { ShockPanel, type ShockPreviewRow } from './components/ShockPanel';
-import { NotesDrawer } from './components/NotesDrawer';
 import { SandboxToolbar } from './components/SandboxToolbar';
 import { ScenarioDrawer } from './components/ScenarioDrawer';
 import { TimelineScrubber } from './components/TimelineScrubber';
-import { TopicStudio } from './components/TopicStudio';
 import { WarRoom, type EngineStatus } from './components/WarRoom';
 import { SCENARIOS, SCENARIO_BY_ID } from './data/scenarios';
 import type {
@@ -46,7 +47,7 @@ import {
   type SparkPoint,
 } from './sim/econ';
 import { buildHydroNetwork, solveHydro, type HydroResult } from './sim/hydro';
-import { MODEL_BY_ID_ALL, evaluateAllModels, fmtModel } from './sim/modelIndex';
+import { MODEL_BY_ID_ALL, ALL_MODELS, evaluateAllModels, fmtModel } from './sim/modelIndex';
 import {
   applyChoice,
   branchTree,
@@ -117,7 +118,9 @@ export default function App() {
   const [playing, setPlaying] = useState(false);
   const [speed, setSpeed] = useState(1);
   const [openDecision, setOpenDecision] = useState<Decision | null>(null);
-  const [panel, setPanel] = useState<'scenarios' | 'branches' | 'warroom' | 'files' | 'notes' | 'topics' | null>(null);
+  const [panel, setPanel] = useState<'scenarios' | 'branches' | 'warroom' | 'models' | 'archive' | null>(null);
+  const [archiveTab, setArchiveTab] = useState<ArchiveTab>('files');
+  const [dockCollapsed, setDockCollapsed] = useState(false);
   const [studioOpen, setStudioOpen] = useState(false);
   const [customScenarios, setCustomScenarios] = useState<Scenario[]>(boot.customScenarios);
   const [notes, setNotes] = useState<ChronicleNote[]>(() => noteStore.load() ?? []);
@@ -314,7 +317,7 @@ export default function App() {
   }, [shockTarget, shockType, shocks, scenario, simScenario, year, sim, ghostSim, path, monsoon, dams, gauge]);
   const models = useMemo(
     () =>
-      panel === 'warroom'
+      panel === 'warroom' || panel === 'models'
         ? evaluateAllModels({
             scenario: simScenario,
             year,
@@ -607,6 +610,12 @@ export default function App() {
     setDispatch(generateDispatch(scenario, year, path, sim.metrics));
     setOracleGrounding([]);
     setDispatchOpen(true);
+  };
+
+  const openArchive = (tab: ArchiveTab) => {
+    setArchiveTab(tab);
+    setPanel('archive');
+    setStudioOpen(false);
   };
 
   const consultOracle = async () => {
@@ -919,49 +928,10 @@ export default function App() {
           <span className="scenario-name">{scenario.title}</span>
           <span className="caret" aria-hidden>▾</span>
         </button>
-        <nav className="masthead-actions" aria-label="Workspace">
-          <button type="button" className="text-button" onClick={() => setPanel('scenarios')}>Library</button>
-          <button type="button" className="text-button" onClick={() => setPanel('branches')}>Branches</button>
-          <button type="button" className="text-button" onClick={() => setPanel('warroom')}>War Room</button>
-          <div className="studio-menu">
-            <button
-              type="button"
-              className="text-button"
-              aria-expanded={studioOpen}
-              onClick={() => setStudioOpen((open) => !open)}
-            >
-              Studio ▾
-            </button>
-            {studioOpen && (
-              <div className="studio-popover" role="menu" aria-label="Analytical studios">
-                <button type="button" role="menuitem" onClick={() => { setPanel('files'); setStudioOpen(false); }}>
-                  File Analyzer
-                </button>
-                <button type="button" role="menuitem" onClick={() => { setPanel('notes'); setStudioOpen(false); }}>
-                  Chronicle Notes
-                </button>
-                <button type="button" role="menuitem" onClick={() => { setPanel('topics'); setStudioOpen(false); }}>
-                  Custom Topic Studio
-                </button>
-              </div>
-            )}
-          </div>
-          <button type="button" className="text-button" onClick={openDispatch}>Dispatch</button>
-          <button type="button" className="text-button" onClick={onShare}>Share</button>
-          <button
-            type="button"
-            className="icon-button sound-toggle"
-            aria-label={sound ? 'Mute procedural audio' : 'Enable procedural audio'}
-            aria-pressed={sound}
-            onClick={() => {
-              const next = !sound;
-              setSound(next);
-              if (next) playChime('open');
-            }}
-          >
-            {sound ? '♪' : '♪̸'}
-          </button>
-        </nav>
+        <div className="masthead-meta">
+          <span className="masthead-branch num">{path.length ? `${path.length} fork${path.length > 1 ? 's' : ''}` : 'recorded history'}</span>
+          <span className="masthead-year num">{year}</span>
+        </div>
       </header>
 
       <main className="workspace">
@@ -1009,7 +979,7 @@ export default function App() {
             <span><i className="line-swatch ghost" /> recorded ghost</span>
             <span><i className="line-swatch river" /> river basins</span>
             <button type="button" className={`chip tiny ${ghost ? 'active' : ''}`} onClick={() => setGhost((g) => !g)}>
-              Ghost {ghost ? 'on' : 'off'}
+              <GhostIcon size={9} strokeWidth={1.8} aria-hidden /> Ghost {ghost ? 'on' : 'off'}
             </button>
             <button
               type="button"
@@ -1017,7 +987,7 @@ export default function App() {
               aria-pressed={overlays.particles}
               onClick={() => setOverlays((o) => ({ ...o, particles: !o.particles }))}
             >
-              Flow
+              <Waypoints size={9} strokeWidth={1.8} aria-hidden /> Flow
             </button>
             <button
               type="button"
@@ -1025,7 +995,7 @@ export default function App() {
               aria-pressed={overlays.epidemic}
               onClick={() => setOverlays((o) => ({ ...o, epidemic: !o.epidemic }))}
             >
-              Epi
+              <Zap size={9} strokeWidth={1.8} aria-hidden /> Epi
             </button>
             <button
               type="button"
@@ -1033,7 +1003,7 @@ export default function App() {
               aria-pressed={overlays.isochrones}
               onClick={() => setOverlays((o) => ({ ...o, isochrones: !o.isochrones }))}
             >
-              Iso
+              <Radar size={9} strokeWidth={1.8} aria-hidden /> Iso
             </button>
             <button
               type="button"
@@ -1041,10 +1011,10 @@ export default function App() {
               aria-pressed={shockMode}
               onClick={() => setShockMode((s) => !s)}
             >
-              Shock {shockMode ? 'on' : 'off'}
+              <Zap size={9} strokeWidth={1.8} aria-hidden /> Shock {shockMode ? 'on' : 'off'}
             </button>
             <button type="button" className="chip tiny" onClick={exportBroadsheet}>
-              Broadsheet
+              <ScrollText size={9} strokeWidth={1.8} aria-hidden /> Broadsheet
             </button>
           </div>
         </section>
@@ -1083,6 +1053,34 @@ export default function App() {
             const decision = scenario.decisions.find((d) => d.id === id);
             if (decision) openDecisionFor(decision);
           }}
+        />
+
+        <CommandDock
+          collapsed={dockCollapsed}
+          onCollapsed={setDockCollapsed}
+          hidden={panel !== null || dispatchOpen || openDecision !== null || Boolean(dossier) || Boolean(eventDossier) || Boolean(shockTarget)}
+          sound={sound}
+          onSound={() => {
+            const next = !sound;
+            setSound(next);
+            if (next) playChime('open');
+          }}
+          onShare={onShare}
+          modelCount={ALL_MODELS.length}
+          studioOpen={studioOpen}
+          onStudioOpen={setStudioOpen}
+          items={[
+            { id: 'library', label: 'Library', icon: BookOpen, active: panel === 'scenarios', onClick: () => setPanel('scenarios') },
+            { id: 'branches', label: 'Branches', icon: GitBranch, active: panel === 'branches', onClick: () => setPanel('branches') },
+            { id: 'warroom', label: 'War Room', icon: Swords, active: panel === 'warroom', onClick: () => setPanel('warroom') },
+            { id: 'models', label: 'Models', icon: Sigma, active: panel === 'models', badge: String(ALL_MODELS.length), onClick: () => setPanel('models') },
+            { id: 'dispatch', label: 'Dispatch', icon: Newspaper, onClick: openDispatch },
+          ]}
+          studioItems={[
+            { id: 'files', label: 'File Analyzer', icon: FileText, onSelect: () => openArchive('files') },
+            { id: 'notes', label: 'Chronicle Notes', icon: NotebookPen, onSelect: () => openArchive('notes') },
+            { id: 'topics', label: 'Custom Topic Studio', icon: Globe2, onSelect: () => openArchive('topics') },
+          ]}
         />
 
         <p className="attribution">
@@ -1162,12 +1160,16 @@ export default function App() {
           />
         )}
 
-        {panel === 'files' && (
-          <FileAnalyzer scenario={scenario} onSaveScenario={saveCustomScenario} onClose={() => setPanel(null)} />
+        {panel === 'models' && (
+          <ModelsSheet open onClose={() => setPanel(null)} models={models} year={year} />
         )}
 
-        {panel === 'notes' && (
-          <NotesDrawer
+        {panel === 'archive' && (
+          <ArchiveSheet
+            open
+            tab={archiveTab}
+            onTab={setArchiveTab}
+            onClose={() => setPanel(null)}
             scenario={scenario}
             year={year}
             branchKey={activeKey}
@@ -1175,21 +1177,14 @@ export default function App() {
             metrics={sim.metrics}
             recorded={ghostSim?.metrics}
             diplomacy={diplomacy}
-            onAdd={(draft) =>
-              addNote(createNote({ text: draft.text, hubId: draft.hubId, year, scenarioId, branchKey: activeKey }))
-            }
-            onDelete={deleteNote}
-            onClose={() => setPanel(null)}
-          />
-        )}
-
-        {panel === 'topics' && (
-          <TopicStudio
             gazetteer={WORLD_GAZETTEER}
             saved={customScenarios}
-            onSave={saveCustomScenario}
-            onDelete={deleteCustomScenario}
-            onClose={() => setPanel(null)}
+            onSaveScenario={saveCustomScenario}
+            onDeleteScenario={deleteCustomScenario}
+            onAddNote={(draft) =>
+              addNote(createNote({ text: draft.text, hubId: draft.hubId, year, scenarioId, branchKey: activeKey }))
+            }
+            onDeleteNote={deleteNote}
           />
         )}
 

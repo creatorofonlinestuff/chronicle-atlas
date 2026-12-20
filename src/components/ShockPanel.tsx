@@ -1,6 +1,7 @@
 import type { Scenario } from '../data/types';
 import { SHOCK_META, SHOCK_TYPES, shockTargetName, type Shock, type ShockType } from '../lib/shocks';
 import { fmtModel } from '../sim/modelIndex';
+import { MathInspector } from './MathInspector';
 
 export interface ShockPreviewRow {
   id: string;
@@ -85,7 +86,10 @@ export function ShockPanel(props: ShockPanelProps) {
             <ul className="preview-list">
               {props.preview.map((row) => (
                 <li key={row.id}>
-                  <span className="preview-name">{row.name}</span>
+                  <span className="preview-name">
+                    {row.name}
+                    <MathInspector modelId={row.id} compact />
+                  </span>
                   <span className="preview-values num">
                     {fmtShock(row.before)} → {fmtShock(row.after)}
                   </span>

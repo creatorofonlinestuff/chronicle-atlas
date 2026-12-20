@@ -8,6 +8,7 @@ interface TopicStudioProps {
   onSave: (scenario: Scenario) => void;
   onDelete: (id: string) => void;
   onClose: () => void;
+  embedded?: boolean;
 }
 
 function parseCustomHubs(text: string): Hub[] {
@@ -34,7 +35,7 @@ function parseCustomHubs(text: string): Hub[] {
   return out;
 }
 
-export function TopicStudio({ gazetteer, saved, onSave, onDelete, onClose }: TopicStudioProps) {
+export function TopicStudio({ gazetteer, saved, onSave, onDelete, onClose, embedded }: TopicStudioProps) {
   const [title, setTitle] = useState('Silk Road Redux');
   const [startYear, setStartYear] = useState('100');
   const [endYear, setEndYear] = useState('600');
@@ -68,15 +69,17 @@ export function TopicStudio({ gazetteer, saved, onSave, onDelete, onClose }: Top
   );
 
   return (
-    <aside className="drawer studio-drawer dark-panel topic-studio" aria-label="Custom topic studio">
+    <div className={embedded ? 'embedded-panel' : 'drawer studio-drawer dark-panel topic-studio'} aria-label="Custom topic studio">
       <div className="drawer-head">
         <div>
           <p className="kicker">Any Era · Any Geography</p>
           <h2>Custom Topic Studio</h2>
         </div>
-        <button type="button" className="icon-button" onClick={onClose} aria-label="Close topic studio">
-          ✕
-        </button>
+        {!embedded && (
+          <button type="button" className="icon-button" onClick={onClose} aria-label="Close topic studio">
+            ✕
+          </button>
+        )}
       </div>
 
       <div className="studio-form">
@@ -163,6 +166,6 @@ export function TopicStudio({ gazetteer, saved, onSave, onDelete, onClose }: Top
           </section>
         )}
       </div>
-    </aside>
+    </div>
   );
 }

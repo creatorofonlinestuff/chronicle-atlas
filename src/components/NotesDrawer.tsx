@@ -14,6 +14,7 @@ interface NotesDrawerProps {
   onAdd: (draft: { text: string; hubId?: string }) => void;
   onDelete: (id: string) => void;
   onClose: () => void;
+  embedded?: boolean;
 }
 
 const STATUS_CLASS: Record<string, string> = {
@@ -44,15 +45,17 @@ export function NotesDrawer(props: NotesDrawerProps) {
   };
 
   return (
-    <aside className="drawer studio-drawer dark-panel notes-drawer" aria-label="Chronicle notes">
+    <div className={props.embedded ? 'embedded-panel' : 'drawer studio-drawer dark-panel notes-drawer'} aria-label="Chronicle notes">
       <div className="drawer-head">
         <div>
           <p className="kicker">Research Notes · {props.year} · {props.branchKey}</p>
           <h2>Chronicle Notes</h2>
         </div>
-        <button type="button" className="icon-button" onClick={props.onClose} aria-label="Close notes">
-          ✕
-        </button>
+        {!props.embedded && (
+          <button type="button" className="icon-button" onClick={props.onClose} aria-label="Close notes">
+            ✕
+          </button>
+        )}
       </div>
 
       <div className="note-compose">
@@ -136,6 +139,6 @@ export function NotesDrawer(props: NotesDrawerProps) {
           </ul>
         </section>
       )}
-    </aside>
+    </div>
   );
 }

@@ -7,9 +7,10 @@ interface FileAnalyzerProps {
   scenario: Scenario;
   onSaveScenario: (scenario: Scenario) => void;
   onClose: () => void;
+  embedded?: boolean;
 }
 
-export function FileAnalyzer({ scenario, onSaveScenario, onClose }: FileAnalyzerProps) {
+export function FileAnalyzer({ scenario, onSaveScenario, onClose, embedded }: FileAnalyzerProps) {
   const [doc, setDoc] = useState<AnalyzedDocument | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -47,16 +48,18 @@ export function FileAnalyzer({ scenario, onSaveScenario, onClose }: FileAnalyzer
     onSaveScenario(forged);
   };
 
-  return (
-    <aside className="drawer studio-drawer dark-panel" aria-label="File analyzer">
+  const body = (
+    <>
       <div className="drawer-head">
         <div>
           <p className="kicker">Primary Source · File Analyzer</p>
           <h2>Read the Archive</h2>
         </div>
-        <button type="button" className="icon-button" onClick={onClose} aria-label="Close file analyzer">
-          ✕
-        </button>
+        {!embedded && (
+          <button type="button" className="icon-button" onClick={onClose} aria-label="Close file analyzer">
+            ✕
+          </button>
+        )}
       </div>
       <label className="file-drop">
         <span className="file-drop-title">Drop a chronicle, treaty, ledger or dataset</span>
@@ -133,6 +136,20 @@ export function FileAnalyzer({ scenario, onSaveScenario, onClose }: FileAnalyzer
           )}
         </>
       )}
+    </>
+  );
+
+  if (embedded) {
+    return (
+      <div className="embedded-panel" aria-label="File analyzer">
+        {body}
+      </div>
+    );
+  }
+
+  return (
+    <aside className="drawer studio-drawer dark-panel" aria-label="File analyzer">
+      {body}
     </aside>
   );
 }

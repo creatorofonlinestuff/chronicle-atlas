@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Activity, GitCompare, Handshake, Waves, X } from 'lucide-react';
 import type {
   DecisionChoice,
   DiploAction,
@@ -9,10 +10,13 @@ import type {
 import { ACTION_LABEL, DIPLO_ACTIONS, type DiplomacyResult } from '../sim/diplomacy';
 import { MONSOON_LABEL, type Monsoon, type SparkPoint } from '../sim/econ';
 import type { HydroResult } from '../sim/hydro';
-import { MODEL_BY_ID_ALL, fmtModel, type ModelResult } from '../sim/modelIndex';
+import type { ModelResult } from '../sim/modelIndex';
 import type { Divergence } from '../sim/timeline';
 import { MathInspector } from './MathInspector';
+import { ModelGrid } from './ModelGrid';
 import { Sparkline } from './Sparkline';
+import { Badge } from './ui/badge';
+import { Tabs, TabsList, TabsTrigger } from './ui/tabs';
 
 export interface EngineStatus {
   econ: 'local' | 'go';
@@ -80,10 +84,11 @@ export function WarRoom(props: WarRoomProps) {
     { label: 'Coalition poles', alt: sim.metrics.coalitionCount, base: base.coalitionCount, format: fmtInt, modelId: 'qre' },
   ];
 
-  const engineChip = (label: string, lang: string, remote: boolean) => (
-    <span className={`engine-chip ${remote ? 'remote' : ''}`} key={label}>
+  const engineChip = (label: string, lang: string, remote: boolean, Icon: typeof Activity) => (
+    <Badge key={label} variant={remote ? 'gold' : 'outline'} className={`engine-chip ${remote ? 'remote' : ''}`}>
+      <Icon size={10} strokeWidth={1.9} aria-hidden />
       {label} · {remote ? lang : 'TS fallback'}
-    </span>
+    </Badge>
   );
 
   return (
@@ -94,30 +99,25 @@ export function WarRoom(props: WarRoomProps) {
           <h2>Reality Diff & Engines</h2>
         </div>
         <button type="button" className="icon-button" onClick={props.onClose} aria-label="Close war room">
-          ✕
+          <X size={13} strokeWidth={1.8} aria-hidden />
         </button>
       </div>
       <div className="engine-chips" aria-label="Engine status">
-        {engineChip('Ticks & Routing', 'Go', props.engines.econ === 'go')}
-        {engineChip('Hydrology', 'Go', props.engines.hydro === 'go')}
-        {engineChip('Diplomacy', 'Python', props.engines.diplomacy === 'py')}
-        {engineChip('Timeline Diff', 'Rust/Wasm', props.engines.timeline === 'wasm')}
+        {engineChip('Ticks & Routing', 'Go', props.engines.econ === 'go', Activity)}
+        {engineChip('Hydrology', 'Go', props.engines.hydro === 'go', Waves)}
+        {engineChip('Diplomacy', 'Python', props.engines.diplomacy === 'py', Handshake)}
+        {engineChip('Timeline Diff', 'Rust/Wasm', props.engines.timeline === 'wasm', GitCompare)}
       </div>
 
-      <div className="tab-group war-tabs" role="tablist" aria-label="War room sections">
-        {(['diff', 'hydro', 'diplomacy', 'models'] as Tab[]).map((t) => (
-          <button
-            key={t}
-            type="button"
-            role="tab"
-            aria-selected={tab === t}
-            className={`tab ${tab === t ? 'active' : ''}`}
-            onClick={() => setTab(t)}
-          >
-            {t === 'diff' ? 'Reality diff' : t === 'hydro' ? 'Hydrology' : t === 'diplomacy' ? 'Diplomacy' : `Models (${props.models.length})`}
-          </button>
-        ))}
-      </div>
+      <Tabs value={tab} onValueChange={(value) => setTab(value as Tab)}>
+        <TabsList className="war-tabs" aria-label="War room sections">
+          {(['diff', 'hydro', 'diplomacy', 'models'] as Tab[]).map((t) => (
+            <TabsTrigger key={t} value={t} onClick={() => setTab(t)}>
+              {t === 'diff' ? 'Reality diff' : t === 'hydro' ? 'Hydrology' : t === 'diplomacy' ? 'Diplomacy' : `Models (${props.models.length})`}
+            </TabsTrigger>
+          ))}
+        </TabsList>
+      </Tabs>
 
       {tab === 'diff' && (
         <div className="war-section">
@@ -339,40 +339,7 @@ export function WarRoom(props: WarRoomProps) {
             {props.models.length} models run against the {props.year} ledger of this branch. Each medallion prints
             its exact equation and analytical reading.
           </p>
-          <div className="model-cards">
-            {props.models.map((m) => {
-              const meta = MODEL_BY_ID_ALL[m.id];
-              if (!meta) return null;
-              return (
-                <article key={m.id} className={`model-card group-${meta.group.toLowerCase()}`}>
-                  <header className="model-card-head">
-                    <span className="model-number">{String(meta.number).padStart(2, '0')}</span>
-                    <h3>{meta.short}</h3>
-                    <MathInspector modelId={m.id} />
-                  </header>
-                  <div className="model-value">
-                    {m.display} <span className="model-unit">{m.unit}</span>
-                  </div>
-                  <p className="model-detail">{m.detail}</p>
-                  {m.bands && (
-                    <div className="model-band">
-                      <span>P10 {fmtModel(m.bands.p10)}</span>
-                      <div className="band-bar">
-                        <i
-                          style={{
-                            left: `${(m.bands.p10 / Math.max(1, m.bands.p90)) * 100}%`,
-                            width: `${Math.max(4, ((m.bands.p90 - m.bands.p10) / Math.max(1, m.bands.p90)) * 100)}%`,
-                          }}
-                        />
-                      </div>
-                      <span>P90 {fmtModel(m.bands.p90)}</span>
-                    </div>
-                  )}
-                  <span className={`model-engine group-${meta.group.toLowerCase()}`}>{meta.engine}</span>
-                </article>
-              );
-            })}
-          </div>
+          <ModelGrid models={props.models} />
         </div>
       )}
 

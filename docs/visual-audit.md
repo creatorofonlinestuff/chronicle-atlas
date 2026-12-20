@@ -72,3 +72,14 @@ node scripts/capture-audit.mjs [chronicle-url] [papertrail-url]
 - `chronicle-shock-injector.png` - shock mode on: clicking Surat opens the What-If Shock Injector with the four shock types and a top-five impacted-model preview before injection.
 - Refinements from this pass: PSI display is log-scaled (`tanh(log1p(ψ)/5)`) so the sparkline is informative instead of pinned at 100; shock previews use symmetric relative deltas with adaptive number formatting; isochrone grids were refined to 80 cells across for smoother contours.
 - The exportable broadsheet is generated client-side as a self-contained SVG (map capture + `D_JS` + dispatch + metrics). Map capture requires `canvasContextAttributes: { preserveDrawingBuffer: true }` on the MapLibre instance - do not remove it.
+
+## 2026-12-20 · Command Dock & War Room overhaul
+
+Captured with `scripts/visual-audit.mjs` (Playwright, Chromium) at `1440x900` and `390x844`; the PNGs live in `docs/visual-audit/` and are append-only.
+
+- **Command Dock** - the masthead links and sound toggle were replaced by a floating, collapsible dock (Library, Branches, War Room, Models, Dispatch, Studio, Share, audio). It uses Lucide icons, Radix tooltips, a separator and a midnight/gold hairline treatment. It hides itself while a drawer, sheet or decision is open so nothing peeks out from behind a panel.
+- **Sheets** - the 34-model observatory, the analytical studios (Files / Notes / Topics) and the oracle dispatch are now Radix Dialog sheets (`src/components/ui/sheet.tsx`) with Tabs, Command (cmdk search), Badge, Separator and Popover primitives built in the shadcn pattern (`src/components/ui/`). No Tailwind was introduced; the primitives are styled by the existing hand-written `styles.css`.
+- **Timeline scrubber** - added a 1x-10x Radix speed slider alongside the presets, century/era milestone rail, a gold year cursor and Fiedler λ₂ / Turchin PSI sparkline badges with direction deltas.
+- **Equation popovers** - every model card, model index row and shock-preview row opens "How this is calculated" in a Radix popover with the exact equation, interpretation, variable legend and engine badge; equations never sit on the map.
+- **Issues found and fixed during the audit** - the mobile War Room inherited a `40vw` width from the desktop rule (fixed to full width under `860px`); the dock overlapped open drawers (now hidden while panels are open); the cmdk search input swallows the first Escape, so the audit closes sheets explicitly.
+- Known dev-only noise: the MapLibre worker is copied only during `npm run build`, so `vite dev` logs a worker 404 and the map canvas stays blank in dev captures. Production output is unaffected.
