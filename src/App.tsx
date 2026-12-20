@@ -4,10 +4,13 @@ import { DecisionPanel } from './components/DecisionPanel';
 import { DispatchModal } from './components/DispatchModal';
 import { DossierDrawer } from './components/DossierDrawer';
 import { EventDossier } from './components/EventDossier';
+import { FileAnalyzer } from './components/FileAnalyzer';
 import { MapWorkspace, type SandboxMode } from './components/MapWorkspace';
+import { NotesDrawer } from './components/NotesDrawer';
 import { SandboxToolbar } from './components/SandboxToolbar';
 import { ScenarioDrawer } from './components/ScenarioDrawer';
 import { TimelineScrubber } from './components/TimelineScrubber';
+import { TopicStudio } from './components/TopicStudio';
 import { WarRoom, type EngineStatus } from './components/WarRoom';
 import { SCENARIOS, SCENARIO_BY_ID } from './data/scenarios';
 import type {
@@ -25,7 +28,9 @@ import { callJson } from './lib/api';
 import { playChime } from './lib/audio';
 import { choicesFromShare, encodeState, parseHash, shareUrl } from './lib/encode';
 import { haversineKm } from './lib/geo';
+import { createNote, noteStore, type ChronicleNote } from './lib/notes';
 import { defaultSession, sessionStore, type CameraState, type SessionSnapshot } from './lib/session';
+import { WORLD_GAZETTEER } from './lib/topicStudio';
 import { generateDispatch, type DispatchArticle } from './sim/dispatch';
 import { solveScenarioDiplomacy, type DiplomacyResult } from './sim/diplomacy';
 import {
@@ -37,7 +42,7 @@ import {
   type SparkPoint,
 } from './sim/econ';
 import { buildHydroNetwork, solveHydro, type HydroResult } from './sim/hydro';
-import { evaluateModels } from './sim/models';
+import { MODEL_BY_ID_ALL, evaluateAllModels, fmtModel } from './sim/modelIndex';
 import {
   applyChoice,
   branchTree,
@@ -56,8 +61,10 @@ function readBoot(): Boot {
   const base = stored ?? defaultSession(fallback);
   const hash = typeof window !== 'undefined' ? window.location.hash : '';
   const share = parseHash(hash);
-  if (share && SCENARIO_BY_ID[share.s]) {
-    const scenario = SCENARIO_BY_ID[share.s];
+  const registry: Record<string, Scenario> = { ...SCENARIO_BY_ID };
+  for (const scenario of base.customScenarios) registry[scenario.id] = scenario;
+  if (share && registry[share.s]) {
+    const scenario = registry[share.s];
     const path = choicesFromShare(share).filter((c) => {
       const decision = scenario.decisions.find((d) => d.id === c.decisionId);
       return decision?.options.some((o) => o.id === c.optionId);
@@ -106,7 +113,11 @@ export default function App() {
   const [playing, setPlaying] = useState(false);
   const [speed, setSpeed] = useState(1);
   const [openDecision, setOpenDecision] = useState<Decision | null>(null);
-  const [panel, setPanel] = useState<'scenarios' | 'branches' | 'warroom' | null>(null);
+  const [panel, setPanel] = useState<'scenarios' | 'branches' | 'warroom' | 'files' | 'notes' | 'topics' | null>(null);
+  const [studioOpen, setStudioOpen] = useState(false);
+  const [customScenarios, setCustomScenarios] = useState<Scenario[]>(boot.customScenarios);
+  const [notes, setNotes] = useState<ChronicleNote[]>(() => noteStore.load() ?? []);
+  const [oracleGrounding, setOracleGrounding] = useState<string[]>([]);
   const [dossier, setDossier] = useState<Hub | null>(null);
   const [eventDossier, setEventDossier] = useState<EventPin | null>(null);
   const [dispatch, setDispatch] = useState<DispatchArticle | null>(null);
@@ -132,7 +143,12 @@ export default function App() {
   const [remoteDiplomacy, setRemoteDiplomacy] = useState<DiplomacyResult | null>(null);
   const dismissed = useRef<Set<string>>(new Set());
 
-  const baseScenario = SCENARIO_BY_ID[scenarioId] ?? SCENARIOS[0];
+  const allScenarios = useMemo(() => [...SCENARIOS, ...customScenarios], [customScenarios]);
+  const scenarioById = useMemo<Record<string, Scenario>>(
+    () => Object.fromEntries(allScenarios.map((s) => [s.id, s])),
+    [allScenarios],
+  );
+  const baseScenario = scenarioById[scenarioId] ?? SCENARIOS[0];
   const scenario = useMemo<Scenario>(() => {
     if (!baseScenario.sandbox) return baseScenario;
     return {
@@ -208,7 +224,7 @@ export default function App() {
   const models = useMemo(
     () =>
       panel === 'warroom'
-        ? evaluateModels({
+        ? evaluateAllModels({
             scenario,
             year,
             sim,
@@ -276,10 +292,24 @@ export default function App() {
         sandboxHubs,
         sandboxCorridors,
         camera,
+        customScenarios,
       });
     }, 600);
     return () => window.clearTimeout(timer);
-  }, [scenarioId, year, path, visited, monsoon, dams, gauge, ghost, sandboxHubs, sandboxCorridors, camera]);
+  }, [
+    scenarioId,
+    year,
+    path,
+    visited,
+    monsoon,
+    dams,
+    gauge,
+    ghost,
+    sandboxHubs,
+    sandboxCorridors,
+    camera,
+    customScenarios,
+  ]);
 
   useEffect(() => {
     if (!toast) return;
@@ -308,6 +338,7 @@ export default function App() {
         setDossier(null);
         setEventDossier(null);
         setDispatchOpen(false);
+        setStudioOpen(false);
       }
     };
     window.addEventListener('keydown', onKey);
@@ -396,10 +427,8 @@ export default function App() {
     };
   }, [panel, scenario.factions, diploFixed]);
 
-  const selectScenario = (id: string) => {
-    const next = SCENARIO_BY_ID[id];
-    if (!next) return;
-    setScenarioId(id);
+  const enterScenario = (next: Scenario) => {
+    setScenarioId(next.id);
     setYearState(next.startYear);
     setPath([]);
     setVisited([[]]);
@@ -417,6 +446,39 @@ export default function App() {
     setPendingHub(null);
     setDispatch(null);
     dismissed.current.clear();
+  };
+
+  const selectScenario = (id: string) => {
+    const next = scenarioById[id];
+    if (next) enterScenario(next);
+  };
+
+  const saveCustomScenario = (next: Scenario) => {
+    setCustomScenarios((list) => [...list.filter((s) => s.id !== next.id), next]);
+    enterScenario(next);
+  };
+
+  const deleteCustomScenario = (id: string) => {
+    setCustomScenarios((list) => list.filter((s) => s.id !== id));
+    if (scenarioId === id) {
+      const fallback = SCENARIOS[0];
+      setScenarioId(fallback.id);
+      setYearState(fallback.startYear);
+      setPath([]);
+      setVisited([[]]);
+    }
+  };
+
+  const addNote = (note: ChronicleNote) => {
+    const next = [note, ...notes].slice(0, 500);
+    setNotes(next);
+    noteStore.save(next);
+  };
+
+  const deleteNote = (id: string) => {
+    const next = notes.filter((n) => n.id !== id);
+    setNotes(next);
+    noteStore.save(next);
   };
 
   const openDecisionFor = (decision: Decision) => {
@@ -439,6 +501,7 @@ export default function App() {
     if (!option.historical) {
       const nextSim = simulate(scenario, nextYear, next, { monsoon, dams, gauge });
       setDispatch(generateDispatch(scenario, nextYear, next, nextSim.metrics));
+      setOracleGrounding([]);
       setDispatchOpen(true);
     }
     if (sound) playChime('fork');
@@ -446,12 +509,43 @@ export default function App() {
 
   const openDispatch = () => {
     setDispatch(generateDispatch(scenario, year, path, sim.metrics));
+    setOracleGrounding([]);
     setDispatchOpen(true);
   };
 
   const consultOracle = async () => {
     if (!dispatch) return;
     setOracleBusy(true);
+    const recordedSim =
+      ghostSim ?? simulate(scenario, year, historicalChoices(scenario, year), { monsoon, dams, gauge });
+    const altModels = models.length
+      ? models
+      : evaluateAllModels({ scenario, year, sim, ghost: recordedSim, path, monsoon, dams, gauge });
+    const recordedModels = evaluateAllModels({
+      scenario,
+      year,
+      sim: recordedSim,
+      ghost: sim,
+      path: historicalChoices(scenario, year),
+      monsoon,
+      dams,
+      gauge,
+    });
+    const recordedById = new Map(recordedModels.map((m) => [m.id, m]));
+    const brief = altModels
+      .map((m) => {
+        const recorded = recordedById.get(m.id);
+        if (!recorded) return null;
+        const delta = Math.abs(m.value - recorded.value) / (Math.abs(recorded.value) + 1e-9);
+        return {
+          delta,
+          text: `${MODEL_BY_ID_ALL[m.id]?.short ?? m.id}: ${fmtModel(m.value)} vs recorded ${fmtModel(recorded.value)} (Δ ${(delta * 100).toFixed(0)}%)`,
+        };
+      })
+      .filter((x): x is { delta: number; text: string } => Boolean(x))
+      .sort((x, y) => y.delta - x.delta)
+      .slice(0, 4)
+      .map((x) => x.text);
     const res = await callJson<OracleResponse>(
       '/api/dispatch',
       {
@@ -463,12 +557,14 @@ export default function App() {
         paragraphs: dispatch.paragraphs,
         telegraph: dispatch.telegraph,
         cable: dispatch.cable,
+        modelBrief: brief,
       },
-      9000,
+      30000,
     );
     setOracleBusy(false);
     if (res?.article) {
       setDispatch((d) => (d ? { ...d, ...res.article, source: 'oracle' } : d));
+      setOracleGrounding(brief);
     } else {
       setToast('The oracle is silent. The archive edition stands.');
     }
@@ -676,6 +772,29 @@ export default function App() {
           <button type="button" className="text-button" onClick={() => setPanel('scenarios')}>Library</button>
           <button type="button" className="text-button" onClick={() => setPanel('branches')}>Branches</button>
           <button type="button" className="text-button" onClick={() => setPanel('warroom')}>War Room</button>
+          <div className="studio-menu">
+            <button
+              type="button"
+              className="text-button"
+              aria-expanded={studioOpen}
+              onClick={() => setStudioOpen((open) => !open)}
+            >
+              Studio ▾
+            </button>
+            {studioOpen && (
+              <div className="studio-popover" role="menu" aria-label="Analytical studios">
+                <button type="button" role="menuitem" onClick={() => { setPanel('files'); setStudioOpen(false); }}>
+                  File Analyzer
+                </button>
+                <button type="button" role="menuitem" onClick={() => { setPanel('notes'); setStudioOpen(false); }}>
+                  Chronicle Notes
+                </button>
+                <button type="button" role="menuitem" onClick={() => { setPanel('topics'); setStudioOpen(false); }}>
+                  Custom Topic Studio
+                </button>
+              </div>
+            )}
+          </div>
           <button type="button" className="text-button" onClick={openDispatch}>Dispatch</button>
           <button type="button" className="text-button" onClick={onShare}>Share</button>
           <button
@@ -774,7 +893,7 @@ export default function App() {
 
         {panel === 'scenarios' && (
           <ScenarioDrawer
-            scenarios={SCENARIOS}
+            scenarios={allScenarios}
             activeId={scenarioId}
             onSelect={selectScenario}
             onClose={() => setPanel(null)}
@@ -826,6 +945,37 @@ export default function App() {
           />
         )}
 
+        {panel === 'files' && (
+          <FileAnalyzer scenario={scenario} onSaveScenario={saveCustomScenario} onClose={() => setPanel(null)} />
+        )}
+
+        {panel === 'notes' && (
+          <NotesDrawer
+            scenario={scenario}
+            year={year}
+            branchKey={activeKey}
+            notes={notes}
+            metrics={sim.metrics}
+            recorded={ghostSim?.metrics}
+            diplomacy={diplomacy}
+            onAdd={(draft) =>
+              addNote(createNote({ text: draft.text, hubId: draft.hubId, year, scenarioId, branchKey: activeKey }))
+            }
+            onDelete={deleteNote}
+            onClose={() => setPanel(null)}
+          />
+        )}
+
+        {panel === 'topics' && (
+          <TopicStudio
+            gazetteer={WORLD_GAZETTEER}
+            saved={customScenarios}
+            onSave={saveCustomScenario}
+            onDelete={deleteCustomScenario}
+            onClose={() => setPanel(null)}
+          />
+        )}
+
         {dossier && (
           <DossierDrawer
             hub={dossier}
@@ -862,6 +1012,7 @@ export default function App() {
           <DispatchModal
             article={dispatch}
             oracleBusy={oracleBusy}
+            grounding={oracleGrounding}
             onOracle={consultOracle}
             onClose={() => setDispatchOpen(false)}
           />

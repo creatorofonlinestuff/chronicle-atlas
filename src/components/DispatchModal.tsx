@@ -4,11 +4,12 @@ import type { DispatchArticle } from '../sim/dispatch';
 interface DispatchModalProps {
   article: DispatchArticle;
   oracleBusy?: boolean;
+  grounding?: string[];
   onOracle?: () => void;
   onClose: () => void;
 }
 
-export function DispatchModal({ article, oracleBusy, onOracle, onClose }: DispatchModalProps) {
+export function DispatchModal({ article, oracleBusy, grounding, onOracle, onClose }: DispatchModalProps) {
   const [tab, setTab] = useState<'newspaper' | 'cable'>('newspaper');
   const [copied, setCopied] = useState(false);
 
@@ -25,7 +26,7 @@ export function DispatchModal({ article, oracleBusy, onOracle, onClose }: Dispat
   return (
     <div className="modal-scrim" role="presentation" onClick={onClose}>
       <section
-        className="dispatch-modal paper"
+        className="dispatch-modal paper dark-panel"
         role="dialog"
         aria-modal="true"
         aria-label="Archival dispatch"
@@ -66,6 +67,17 @@ export function DispatchModal({ article, oracleBusy, onOracle, onClose }: Dispat
             </button>
           </div>
         </div>
+
+        {grounding && grounding.length > 0 && (
+          <div className="dispatch-grounding">
+            <span className="kicker">Grounded in the sharpest model divergences</span>
+            <div className="grounding-chips">
+              {grounding.map((item) => (
+                <span key={item} className="effect-chip">{item}</span>
+              ))}
+            </div>
+          </div>
+        )}
 
         {tab === 'newspaper' ? (
           <article className="newspaper">

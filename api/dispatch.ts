@@ -90,6 +90,7 @@ function sanitize(raw: Record<string, unknown> | null): Partial<DispatchShape> |
 function buildPrompt(body: Record<string, unknown>, masthead: string, year: number): string {
   const paragraphs = texts(body.paragraphs).join(' ');
   const cable = text(body.cable);
+  const modelBrief = texts(body.modelBrief);
   return [
     `You are the archival editor of ${masthead}, a period newspaper covering a counterfactual history of the Indian subcontinent.`,
     `Rewrite the front page for the year ${year} in an authentic period voice.`,
@@ -98,8 +99,13 @@ function buildPrompt(body: Record<string, unknown>, masthead: string, year: numb
     `Existing subhead: ${text(body.subhead)}`,
     `Existing copy: ${paragraphs}`,
     `Existing cable: ${cable}`,
+    modelBrief.length
+      ? `Sharpest mathematical divergences on this branch: ${modelBrief.join('; ')}. Ground the narrative in these divergences where they fit (do not name the models mechanically).`
+      : '',
     'Return strict JSON with keys: headline (string), subhead (string), paragraphs (array of 3 short strings), telegraph (array of 3 strings), cable (a secret diplomatic cable, string with line breaks).',
-  ].join('\n');
+  ]
+    .filter(Boolean)
+    .join('\n');
 }
 
 async function askGemini(key: string, prompt: string): Promise<string | null> {

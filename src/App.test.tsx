@@ -55,7 +55,7 @@ describe('Chronicle · Atlas app shell', () => {
   it('renders all fourteen models with equation inspectors', () => {
     render(<App />);
     fireEvent.click(screen.getByRole('button', { name: 'War Room' }));
-    fireEvent.click(screen.getByRole('tab', { name: /Models \(14\)/ }));
+    fireEvent.click(screen.getByRole('tab', { name: /Models \(34\)/ }));
     expect(screen.getByText('Gravity trade')).toBeInTheDocument();
     expect(screen.getByText('Monte Carlo bands')).toBeInTheDocument();
     fireEvent.click(
@@ -68,6 +68,28 @@ describe('Chronicle · Atlas app shell', () => {
     });
     expect(within(popover).getByText(/F_ij = G/)).toBeInTheDocument();
     expect(within(popover).getByText(/Go · \/api\/go\/sim-engine/)).toBeInTheDocument();
+  });
+
+  it('files a note and shows concept/claim analysis', () => {
+    render(<App />);
+    fireEvent.click(screen.getByRole('button', { name: /Studio/ }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Chronicle Notes' }));
+    fireEvent.change(screen.getByPlaceholderText(/counterfactual annotation/), {
+      target: { value: 'Famine risk will rise as the monsoon fails.' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'File note' }));
+    expect(screen.getByText('Concept & Claim Analysis')).toBeInTheDocument();
+    expect(screen.getByText('consistent')).toBeInTheDocument();
+    expect(document.querySelector('.note-card')).not.toBeNull();
+  });
+
+  it('opens the custom topic studio with a live preview', () => {
+    render(<App />);
+    fireEvent.click(screen.getByRole('button', { name: /Studio/ }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Custom Topic Studio' }));
+    expect(screen.getByRole('heading', { name: 'Custom Topic Studio' })).toBeInTheDocument();
+    expect(screen.getByDisplayValue('Silk Road Redux')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Synthesize & open' })).toBeInTheDocument();
   });
 
   it('records a branch in the branching tree panel', () => {

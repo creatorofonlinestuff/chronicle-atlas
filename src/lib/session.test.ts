@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { SCENARIO_BY_ID } from '../data/scenarios';
+import { synthesizeScenario } from './topicStudio';
 import { defaultSession, parseSession } from './session';
 
 const scenario = SCENARIO_BY_ID['grand-trunk'];
@@ -73,5 +74,23 @@ describe('session snapshot parsing', () => {
   it('keeps a valid camera', () => {
     const parsed = parseSession({ scenarioId: 'grand-trunk', camera: { lon: 77, lat: 22, zoom: 5 } });
     expect(parsed?.camera).toEqual({ lon: 77, lat: 22, zoom: 5 });
+  });
+
+  it('restores a custom scenario and accepts it as the active scenario', () => {
+    const custom = synthesizeScenario({
+      title: 'Restored World',
+      startYear: 1200,
+      endYear: 1400,
+      hubIds: ['gz-venice', 'gz-aleppo'],
+    });
+    const parsed = parseSession({ scenarioId: custom.id, customScenarios: [custom] });
+    expect(parsed?.customScenarios).toHaveLength(1);
+    expect(parsed?.scenarioId).toBe(custom.id);
+  });
+
+  it('drops an invalid custom scenario without losing the session', () => {
+    const parsed = parseSession({ scenarioId: 'grand-trunk', customScenarios: [{ id: 'custom-bad' }] });
+    expect(parsed?.customScenarios).toEqual([]);
+    expect(parsed?.scenarioId).toBe('grand-trunk');
   });
 });

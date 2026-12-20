@@ -9,7 +9,7 @@ import type {
 import { ACTION_LABEL, DIPLO_ACTIONS, type DiplomacyResult } from '../sim/diplomacy';
 import { MONSOON_LABEL, type Monsoon, type SparkPoint } from '../sim/econ';
 import type { HydroResult } from '../sim/hydro';
-import { MODEL_BY_ID, fmtModel, type ModelResult } from '../sim/models';
+import { MODEL_BY_ID_ALL, fmtModel, type ModelResult } from '../sim/modelIndex';
 import type { Divergence } from '../sim/timeline';
 import { MathInspector } from './MathInspector';
 import { Sparkline } from './Sparkline';
@@ -87,7 +87,7 @@ export function WarRoom(props: WarRoomProps) {
   );
 
   return (
-    <aside className="drawer war-room" aria-label="War room">
+    <aside className="drawer war-room dark-panel" aria-label="War room">
       <div className="drawer-head">
         <div>
           <p className="kicker">The War Room · {props.year}</p>
@@ -336,12 +336,12 @@ export function WarRoom(props: WarRoomProps) {
       {tab === 'models' && (
         <div className="war-section">
           <p className="muted small">
-            Fourteen models run against the {props.year} ledger of this branch. Each medallion prints its exact
-            equation and analytical reading.
+            {props.models.length} models run against the {props.year} ledger of this branch. Each medallion prints
+            its exact equation and analytical reading.
           </p>
           <div className="model-cards">
             {props.models.map((m) => {
-              const meta = MODEL_BY_ID[m.id];
+              const meta = MODEL_BY_ID_ALL[m.id];
               if (!meta) return null;
               return (
                 <article key={m.id} className={`model-card group-${meta.group.toLowerCase()}`}>

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { MODEL_BY_ID } from '../sim/models';
+import { MODEL_BY_ID_ALL } from '../sim/modelIndex';
 
 interface MathInspectorProps {
   modelId: string;
@@ -8,7 +8,7 @@ interface MathInspectorProps {
 
 export function MathInspector({ modelId, label }: MathInspectorProps) {
   const [open, setOpen] = useState(false);
-  const meta = MODEL_BY_ID[modelId];
+  const meta = MODEL_BY_ID_ALL[modelId];
   if (!meta) return null;
   return (
     <span className="math-inspector">
