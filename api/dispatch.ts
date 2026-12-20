@@ -130,6 +130,7 @@ async function askOpenRouter(key: string, prompt: string): Promise<string | null
       body: JSON.stringify({
         model,
         temperature: 0.85,
+        max_tokens: 1200,
         messages: [{ role: 'user', content: prompt }],
       }),
     },
@@ -149,9 +150,11 @@ export default async function handler(req: ApiRequest, res: ApiResponse): Promis
   const prompt = buildPrompt(body, masthead, year);
 
   const geminiKey = process.env.GEMINI_API_KEY;
+  const usableGeminiKey =
+    geminiKey && geminiKey.length >= 20 && !geminiKey.startsWith('[') ? geminiKey : undefined;
   const openRouterKey = process.env.OPENROUTER_API_KEY;
   let raw: string | null = null;
-  if (geminiKey) raw = await askGemini(geminiKey, prompt);
+  if (usableGeminiKey) raw = await askGemini(usableGeminiKey, prompt);
   if (!raw && openRouterKey) raw = await askOpenRouter(openRouterKey, prompt);
 
   const article = raw ? sanitize(extractJson(raw)) : null;
