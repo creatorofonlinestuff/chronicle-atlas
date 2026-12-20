@@ -26,13 +26,15 @@ Built as a polyglot application: TypeScript/React (UI), Go (network engines), Ru
 - **Procedural dispatch engine**: every alternate branch can generate a period newspaper front page and a secret diplomatic cable. If `GEMINI_API_KEY` or `OPENROUTER_API_KEY` is configured, `/api/dispatch` can rewrite it through the oracle; otherwise the deterministic archive edition stands.
 - **Share & export**: the URL always encodes your exact branch; export a JSON snapshot or a Markdown Chronicle Report.
 - **Self-healing local persistence**: branches, sandbox hubs/corridors, hydrology settings and map camera are autosaved to a versioned `localStorage` envelope. Corrupt, stale-version or unreadable entries are discarded and rebuilt instead of crashing the app; an in-memory fallback keeps working when storage is blocked.
-- **Fourteen-model math inspector**: every metric carries a medallion that opens the exact equation, variable legend and analytical interpretation. The War Room's Models tab evaluates all fourteen against the live branch.
+- **Thirty-four-model math inspector**: every metric carries a medallion that opens the exact equation, variable legend and analytical interpretation. The War Room's Models tab evaluates all thirty-four against the live branch.
+- **Analytical studios**: a **File Analyzer** (PDF/TXT/MD/CSV/GeoJSON → TF-IDF/BM25 salience, lexical drift, place/year graph, scenario seed), **Chronicle Notes** (concept-graph centrality, Shannon density, causal-claim consistency checks), and a **Custom Topic Studio** that synthesises hubs, corridors, basins, factions and forks for any era or geography from a built-in world gazetteer.
+- **Oracle grounding**: when the AI oracle rewrites a dispatch, it is briefed on the sharpest diverging model values and the grounding is shown as chips on the filed edition.
 
 All numbers are **fictional simulation outputs**, not historical statistics or forecasts.
 
 ---
 
-## Fourteen models
+## Thirty-four models
 
 | # | Model | Where it runs |
 | --- | --- | --- |
@@ -51,7 +53,15 @@ All numbers are **fictional simulation outputs**, not historical statistics or f
 | 13 | KL timeline divergence and causal attribution | TypeScript |
 | 14 | Monte Carlo shock sensitivity bands (100 runs) | TypeScript |
 
-The canonical TypeScript implementations and their equation metadata live in `src/sim/models.ts`; Go and Python mirror their groups in the serverless engines, and `rust-timeline/` mirrors the hash and Voronoi kernels for Wasm.
+The Level 4 expansion adds twenty more models, bringing the registry to 34:
+
+**Group A · spatial networks, geopolitics and economic flows (Go + TS fallback)** in `api/go/level4-models.go`:
+Sinkhorn–Knopp entropic optimal transport · Gomory–Hu cut tree · spectral Fiedler connectivity · Katz/eigenvector centrality · RK4 Richardson arms race · Moran's I · Huff market capture · Cournot–Bertrand oligopoly · percolation resilience · time-dependent A* isochrones.
+
+**Group B · climate, demography, cliodynamics and information (Python + TS fallback)** in `api/py/level4_models.py`:
+Turchin SDT stress ODE · Stommel monsoon hysteresis · Malthus–Boserup carrying capacity · SIR-V metapopulation · Hawkes insurgency cascades · HMM regime switching (Viterbi + Baum–Welch) · Jensen–Shannon divergence + NCD · Leontief multipliers · Lotka–Volterra piracy cycles · PageRank/RWR knowledge diffusion.
+
+The canonical TypeScript implementations live in `src/sim/models.ts`, `src/sim/modelsSpatial.ts` and `src/sim/modelsCliodynamics.ts`, combined by `src/sim/modelIndex.ts`; Go and Python mirror their groups in the serverless engines, and `rust-timeline/` mirrors the hash and Voronoi kernels for Wasm.
 
 ---
 
@@ -66,8 +76,12 @@ The canonical TypeScript implementations and their equation metadata live in `sr
 | Counterfactual economics | Python | `api/py/counterfactual.py` | Trade elasticity, urbanisation curves, causal chains, Turchin PSI, Fisher–KPP | `src/sim/econ.ts`, `src/sim/models.ts` |
 | Diplomacy solver | Python | `api/py/diplomacy_solver.py` | Payoff matrices, best-response Nash, blocs, QRE, Richardson stability | `src/sim/diplomacy.ts`, `src/sim/models.ts` |
 | AI/archival dispatch | TypeScript | `api/dispatch.ts` | Optional Gemini/OpenRouter oracle + archive fallback | `src/sim/dispatch.ts` |
-| Fourteen-model registry | TypeScript | `src/sim/models.ts` | Exact equations, interpretations and live model evaluation | — |
-| Resilient local state | TypeScript | `src/lib/resilientStorage.ts`, `src/lib/session.ts` | Versioned, self-healing session persistence | — |
+| Group A models | Go | `api/go/level4-models.go` | Sinkhorn, Gomory–Hu, Fiedler, Katz, RK4, Moran, Huff, Cournot, percolation, A* | `src/sim/modelsSpatial.ts` |
+| Group B models | Python | `api/py/level4_models.py` | SDT PSI, Stommel, Malthus–Boserup, SIR-V, Hawkes, HMM, JS/NCD, Leontief, Lotka–Volterra, PageRank | `src/sim/modelsCliodynamics.ts` |
+| Model registry | TypeScript | `src/sim/models.ts`, `models4.ts`, `modelIndex.ts` | Exact equations, interpretations and live evaluation of all 34 | — |
+| Document analysis | TypeScript | `src/lib/fileAnalyzer.ts` | PDF/text/CSV/GeoJSON extraction, salience, drift, seed forging | — |
+| Notes & topics | TypeScript | `src/lib/notes.ts`, `src/lib/topicStudio.ts` | Concept graphs, claim checks, world synthesis | — |
+| Resilient local state | TypeScript | `src/lib/resilientStorage.ts`, `src/lib/session.ts` | Versioned, self-healing session + custom-world persistence | — |
 
 The front end always computes local results first, then upgrades to a deployed engine's response when it is reachable. Engine chips in the War Room show which runtimes answered (`Go`, `Python`, `Rust/Wasm`) versus `TS fallback`.
 
@@ -79,6 +93,8 @@ The front end always computes local results first, then upgrades to a deployed e
 | `/api/go/hydro-rail-flow` | POST | Go | Solve max flow for a basin–canal–rail network |
 | `/api/py/counterfactual` | POST | Python | Elasticity, urbanisation curve, causal chain |
 | `/api/py/diplomacy_solver` | POST | Python | Payoff utilities, best-response equilibrium, blocs |
+| `/api/go/level4-engine` | POST | Go | Ten spatial-network models over a hub/corridor payload |
+| `/api/py/level4_models` | POST | Python | Ten cliodynamics, climate, demographic and information models |
 | `/api/dispatch` | POST | Node/TS | Optional AI newspaper/cable rewrite, archive fallback |
 
 Go functions are file-based Vercel Functions: each `.go` file exports a uniquely named `http.HandlerFunc` (`SimEngine`, `HydroRailFlow`) and shares the root `go.mod`. Python functions use `BaseHTTPRequestHandler` classes named `handler`.
@@ -113,13 +129,13 @@ Never commit real values. Add them to Vercel with `vercel env add GEMINI_API_KEY
 ## Testing
 
 ```bash
-npm test                                          # Vitest: UI + engines + models (102)
-python -m pytest tests/python -q                   # Python engines (27)
-go test ./...                                     # Go engines (22) - needs Go 1.22+
+npm test                                          # Vitest: UI + engines + models (190)
+python -m pytest tests/python -q                   # Python engines (57)
+go test ./...                                     # Go engines (34) - needs Go 1.22+
 cargo test --manifest-path rust-timeline/Cargo.toml # Rust crate (9) - needs Rust
 ```
 
-The Go tests live in `go-tests/` so that the Vercel Go functions in `api/go/` stay clean. They cover gravity symmetry/friction, Krugman determinism, max-flow/min-cut equality, Muskingum weight and attenuation invariants, Strahler orders and flow conservation. Rust tests cover hash determinism, divergence symmetry and Voronoi area/weight invariants. Python tests cover elasticity monotonicity, urbanisation curves, causal chains, payoff symmetry, Nash verification, imposed policies, QRE probability sums and concentration limits, Richardson stability, Turchin PSI bounds and Fisher–KPP front growth.
+The Go tests live in `go-tests/` so that the Vercel Go functions in `api/go/` stay clean. They cover gravity symmetry/friction, Krugman determinism, max-flow/min-cut equality, Muskingum weight and attenuation invariants, Strahler orders, flow conservation, Sinkhorn marginals, Gomory–Hu pairwise cuts, Fiedler values, Katz centrality, RK4 accuracy, Moran's I signs, Huff probability rows, Cournot toll responses, percolation monotonicity and A* optimality. Rust tests cover hash determinism, divergence symmetry and Voronoi area/weight invariants. Python tests cover elasticity monotonicity, urbanisation curves, causal chains, payoff symmetry, Nash verification, imposed policies, QRE probability sums and concentration limits, Richardson stability, Turchin PSI bounds, Fisher–KPP front growth, SDT trajectories, Stommel hysteresis, Malthus–Boserup capacity, SIR-V conservation, Hawkes branching recovery, HMM regime recovery, JS/NCD ordering, Leontief inversion, Lotka–Volterra invariants and PageRank stationarity.
 
 Rust/Wasm is optional at runtime: if `rust-timeline/pkg/chronicle_atlas.js` is copied to `public/wasm/`, the app loads it and reports `Rust/Wasm` in the engine chips; otherwise the TypeScript implementation is used.
 
@@ -163,19 +179,25 @@ chronicle-atlas/
 │   ├── dispatch.ts              # Node dispatch oracle
 │   ├── go/
 │   │   ├── sim-engine.go        # trade ticks + Dijkstra
-│   │   └── hydro-rail-flow.go   # Dinic max flow
+│   │   ├── hydro-rail-flow.go   # Dinic max flow + min cut
+│   │   └── level4-models.go     # 10 Group A spatial models
 │   └── py/
 │       ├── counterfactual.py
-│       └── diplomacy_solver.py
+│       ├── diplomacy_solver.py
+│       └── level4_models.py     # 10 Group B cliodynamics models
+├── docs/
+│   ├── visual-audit.md          # Papertrail vs Chronicle design record
+│   └── assets/                  # stored screenshots (never delete)
 ├── go-tests/                    # Go test package importing api/go
 ├── go.mod
 ├── rust-timeline/               # Rust crate (Wasm-capable)
+├── scripts/capture-audit.mjs    # refresh docs/assets screenshots
 ├── src/
-│   ├── components/              # map, scrubber, drawers, war room…
+│   ├── components/              # map, scrubber, drawers, studios, war room…
 │   ├── data/                    # scenarios + domain types
-│   ├── lib/                     # share codec, audio, API helper, geo
+│   ├── lib/                     # share codec, storage, notes, analyzers, geo
 │   ├── map/                     # archival MapLibre style
-│   └── sim/                     # TS engines + fallbacks
+│   └── sim/                     # 34 TS models + fallbacks
 ├── tests/python/
 ├── vercel.json
 └── vite.config.ts
@@ -184,7 +206,8 @@ chronicle-atlas/
 ### Design notes
 
 - **No generic SaaS chrome.** Parchment (`#FAF8F5`), charcoal ink (`#1C1917`), burgundy (`#6B1D2F`), midnight (`#12100E`), antique gold (`#B45309`), editorial serif display with tabular monospace telemetry.
-- **Papertrail read-only audit.** Papertrail · TEA's current stylesheet is a midnight editorial system (`#14100E` paper, `#FAF3E8` ink, `#E5A93C` action gold) that also uses `#B45309`. Chronicle keeps its parchment/burgundy identity per the brief and adopts midnight only for dark surfaces (cables, scrims). No file in `paper-trail-assessment` was modified.
+- **Papertrail read-only audit.** Papertrail · TEA's current stylesheet is a midnight editorial system (`#14100E` paper, `#FAF3E8` ink, `#E5A93C` action gold) that also uses `#B45309`. Chronicle keeps its parchment/burgundy identity on the map and HUD, and adopts Papertrail's midnight surface, elevated cards, gold highlights and hairline dividers for the War Room, AI Dispatch, File Analyzer, Notes and Topic Studio. No file in `paper-trail-assessment` was modified. The full comparison is recorded in `docs/visual-audit.md`.
+- **Image archive.** Design captures belong in `docs/assets/` and are referenced from `docs/visual-audit.md`; future agents must append rather than delete.
 - **Local-first**. Simulation, dispatch, branch tree and dossiers are deterministic and computed in the browser. Serverless engines are upgrades, never prerequisites.
 - **Deterministic by construction.** Seeded PRNGs and canonical path keys mean the same branch always produces the same ledger, hash and dispatch.
 - **Resilient by construction.** Saved sessions are validated field by field on load; bad entries are healed rather than trusted.

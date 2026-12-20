@@ -1,0 +1,67 @@
+# Visual audit · Chronicle · Atlas vs Papertrail · TEA
+
+> **Standing instruction for every AI agent working on this repository:** keep storing design
+> screenshots and their analysis in this file and in `docs/assets/`. Never delete an image from that
+> folder; add a new dated entry instead. Use `scripts/capture-audit.mjs` to refresh the captures.
+
+## Sources compared
+
+| Image | Application | Surface shown |
+| --- | --- | --- |
+| Image 1 | Chronicle · Atlas (this repo) | Parchment map workspace, light HUD, War Room drawer |
+| Image 2 | Papertrail · TEA (`paper-tail-assessment.vercel.app`) | Midnight Teacher Portal admin screen |
+
+> The two inline images from the request are reproduced as live captures in `docs/assets/`
+> (`chronicle-atlas.png`, `papertrail-tea.png`) whenever the capture script is run.
+
+## What each image shows
+
+**Image 1 · Chronicle · Atlas.** Warm parchment canvas (`#FAF8F5`-family) with a muted
+teal/sage coastline, sepia boundaries and burgundy hub medallions. The masthead is editorial
+serif; the HUD is a translucent paper card with monospace telemetry; the War Room drawer is a
+light paper surface with thin ruled tables. Friction points visible in the capture: the War
+Room is cramped, the engine chips are tiny and washed out, metric rows sit tight against the
+table rules, and the drawer's all-parchment surface gives the controls little hierarchy.
+
+**Image 2 · Papertrail · TEA.** Deep espresso shell (`#14100E`) with warm parchment text
+(`#FAF3E8`), a left navigation rail, pill-shaped tabs and rounded cards, emerald primary
+actions, burnished gold for status labels, generous line-height and card padding, and tabular
+numerals everywhere. The visual hierarchy is strong: the dark surface recedes and the content
+cards elevate through `#1E1815`-family fills and hairline borders.
+
+## The differences that matter
+
+| Dimension | Chronicle (Image 1) | Papertrail (Image 2) | Decision |
+| --- | --- | --- | --- |
+| Surface polarity | Light parchment everywhere | Midnight shell, elevated dark cards | Map stays parchment; War Room, Dispatch, analyzers and studios become midnight |
+| Accent | Burgundy + antique gold | Emerald + burnished gold | Keep burgundy for cartography, borrow Papertrail gold `#E5A93C` for dark-surface highlights |
+| Text | Charcoal on paper | Parchment on espresso | Dark panels adopt `#FAF3E8` text |
+| Borders | Thin warm hairlines | Crisp 1px low-contrast hairlines | Use `rgba(229,169,60,0.22)` on dark surfaces |
+| Shape language | Sharp editorial rectangles | Rounded pills and cards | Chronicle keeps sharper editorial corners; pills only for compact controls |
+| Density | Cramped tables, tiny chips | Generous padding and line-height | Increase War Room padding, row height, model-card spacing |
+| Numerals | Mostly tabular via mono | Strict tabular numerals | Enforce `font-variant-numeric: tabular-nums` on every readout |
+| Typography | Serif display + sans body | Geometric sans UI + serif accents | Keep editorial serif headings, strengthen size hierarchy, Georgia fallback |
+
+## Implementation notes
+
+- Tokens live at the top of `src/styles.css`: `--midnight: #14100E`,
+  `--midnight-elevated: #1E1815`, `--parchment: #FAF3E8`, `--papertrail-gold: #E5A93C`,
+  `--hairline: rgba(229, 169, 60, 0.22)`, plus the existing `--burgundy: #6B1D2F` and
+  `--gold: #B45309`.
+- The `.dark-panel` scope applies the midnight system to the War Room, Dispatch, File Analyzer,
+  Note Analyzer and Custom Topic Studio without touching the map or light HUD.
+- Papertrail's own repository and CSS are **read-only** for this project: no file is ever written
+  there. Its Git working tree may be dirty from other concurrent sessions; that is not ours to fix.
+
+## Captured assets
+
+- `docs/assets/chronicle-atlas.png` - Chronicle · Atlas map workspace (captured from the local production build).
+- `docs/assets/papertrail-tea.png` - Papertrail · TEA public sign-in surface (the signed-in Teacher Portal in Image 2 requires an account; the public surface already shows the midnight/gold system).
+
+Refresh with:
+
+```bash
+npm install --no-save playwright
+npx playwright install chromium
+node scripts/capture-audit.mjs [chronicle-url] [papertrail-url]
+```
