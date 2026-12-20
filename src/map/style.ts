@@ -16,7 +16,7 @@ export const ARCHIVAL_STYLE: StyleSpecification = {
     {
       id: 'paper',
       type: 'background',
-      paint: { 'background-color': '#F3EDDD' },
+      paint: { 'background-color': '#FAF3E8' },
     },
     {
       id: 'water',
