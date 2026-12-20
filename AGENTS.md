@@ -88,3 +88,13 @@ Updated test tallies: Vitest 102, pytest 27, Go 22, Rust 9 (Rust requires a tool
 - **Image archive**: design captures live in `docs/assets/` and are recorded in `docs/visual-audit.md`. Never delete them; append a dated entry instead.
 
 Updated test tallies: Vitest 190, pytest 57, Go 34, Rust 9 (Rust requires a toolchain).
+
+## Replay & shock additions
+
+- Replay diagnostics live in `src/sim/replay.ts`: `replayDiagnostics` samples Fiedler λ₂ and Turchin PSI across the era, `isochroneBands` builds the time-space contour grid, `epidemicFront` runs SIR-V across the corridor graph, and `realityDivergenceJs` computes the exported `D_JS`.
+- Shocks are ephemeral working-session overlays (`src/lib/shocks.ts`); they are intentionally **not** written into `SessionSnapshot` so the v2 persistence contract stays intact. `applyShocks` transforms a scenario copy; never mutate the base scenario.
+- The archival broadsheet is a pure SVG builder (`src/lib/broadsheet.ts`). Every user-derived string must pass through `escapeXml`.
+- `MapWorkspace` keeps `canvasContextAttributes.preserveDrawingBuffer: true` so the broadsheet can capture the WebGL canvas. Overlay layers are toggled from `MapOverlays`; particles animate only while `playing`.
+- `docs/assets/` is append-only; add captures rather than deleting them.
+
+Updated test tallies: Vitest 223, pytest 57, Go 34, Rust 9 (Rust requires a toolchain).

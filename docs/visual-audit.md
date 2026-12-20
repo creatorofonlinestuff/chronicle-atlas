@@ -65,3 +65,10 @@ npm install --no-save playwright
 npx playwright install chromium
 node scripts/capture-audit.mjs [chronicle-url] [papertrail-url]
 ```
+
+## 2026-12-20 · Replay, shocks and broadsheet milestone
+
+- `chronicle-replay-overlays.png` - playback at 10x with the isochrone and epidemic overlay toggles on; the scrubber now carries live Fiedler λ₂ and Turchin PSI sparklines.
+- `chronicle-shock-injector.png` - shock mode on: clicking Surat opens the What-If Shock Injector with the four shock types and a top-five impacted-model preview before injection.
+- Refinements from this pass: PSI display is log-scaled (`tanh(log1p(ψ)/5)`) so the sparkline is informative instead of pinned at 100; shock previews use symmetric relative deltas with adaptive number formatting; isochrone grids were refined to 80 cells across for smoother contours.
+- The exportable broadsheet is generated client-side as a self-contained SVG (map capture + `D_JS` + dispatch + metrics). Map capture requires `canvasContextAttributes: { preserveDrawingBuffer: true }` on the MapLibre instance - do not remove it.

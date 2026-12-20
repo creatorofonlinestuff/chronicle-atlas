@@ -17,7 +17,10 @@ Built as a polyglot application: TypeScript/React (UI), Go (network engines), Ru
   2. **1947 Indus Basin & Railway Partition** (1940–1980) — alternate Radcliffe lines, canal water, the Indus Waters Treaty, the eastern crisis.
   3. **Indian Expressways & Industrial Corridors** (1991–2035) — liberalisation, the Golden Quadrilateral, DMIC, Himalayan access, semiconductors.
   4. **Custom Sandbox** (2025–2075) — click the map to found hubs, draw rail/road/river/canal corridors between them, then simulate fifty years.
-- **Interactive timeline** with a year scrubber, 1x/2x/5x playback, event ticks, decision diamonds, and keyboard control (`Space`, `←`/`→`, `G`, `B`, `Esc`).
+- **Interactive timeline** with a year scrubber, 1x–10x playback, event ticks, decision diamonds, live Fiedler λ₂ and Turchin PSI sparklines, and keyboard control (`Space`, `←`/`→`, `G`, `B`, `Esc`).
+- **Animated replay layers**: flowing trade particles along routed corridors, SIR-V epidemic diffusion fronts, and Dijkstra–A* monsoon isochrones overlaid on the MapLibre canvas during playback.
+- **What-if shock injector**: in shock mode, click any hub or corridor to stage *Monsoon Failure*, *Port Blockade*, *Silver Influx* or *Garrison Buildup*; a preview ranks the five models that move most before you inject it.
+- **Archival broadsheet export**: one click captures the live map, reality divergence `D_JS`, the dispatch and the metric ledger into a printable, self-contained SVG editorial card.
 - **Branching tree** of every fork you take, with one-click jumps between parallel timelines and side-by-side branch comparison.
 - **Zero-cost cartography**: MapLibre GL JS over OpenFreeMap vector tiles and a custom parchment style. No Google Maps keys.
 - **Map overlays**: animated trade arcs, prosperity rings, weighted Voronoi spheres of influence, basin rivers, decision pins, camera fly-to, and a dotted **historical ghost overlay** of the recorded timeline beneath your branch.
@@ -129,7 +132,7 @@ Never commit real values. Add them to Vercel with `vercel env add GEMINI_API_KEY
 ## Testing
 
 ```bash
-npm test                                          # Vitest: UI + engines + models (190)
+npm test                                          # Vitest: UI + engines + models (223)
 python -m pytest tests/python -q                   # Python engines (57)
 go test ./...                                     # Go engines (34) - needs Go 1.22+
 cargo test --manifest-path rust-timeline/Cargo.toml # Rust crate (9) - needs Rust
