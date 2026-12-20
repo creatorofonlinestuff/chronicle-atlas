@@ -2,11 +2,24 @@ import { useEffect, useRef } from 'react';
 import * as maplibregl from 'maplibre-gl';
 import type { Map as MLMap, Marker } from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
-import type { Decision, DecisionChoice, Hub, Scenario, SimState } from '../data/types';
+import type { Corridor, Decision, DecisionChoice, Hub, Scenario, SimState } from '../data/types';
+import { pointAlongLine } from '../lib/geo';
 import { ARCHIVAL_STYLE } from '../map/style';
+import type { IsochroneBand } from '../sim/replay';
 import { bboxForHubs, voronoiGeoJSON, weightedVoronoi } from '../sim/voronoi';
 
 export type SandboxMode = 'idle' | 'add-hub' | 'draw-corridor';
+
+export interface MapHandle {
+  capture: () => string | null;
+  camera: () => { lon: number; lat: number; zoom: number } | null;
+}
+
+export interface MapOverlays {
+  particles: boolean;
+  epidemic: boolean;
+  isochrones: boolean;
+}
 
 interface MapWorkspaceProps {
   scenario: Scenario;
@@ -15,6 +28,12 @@ interface MapWorkspaceProps {
   ghost: boolean;
   year: number;
   pathChoices: DecisionChoice[];
+  playing?: boolean;
+  speed?: number;
+  overlays?: MapOverlays;
+  epidemic?: { hubId: string; intensity: number }[];
+  isochrones?: IsochroneBand[] | null;
+  shockMode?: boolean;
   sandboxMode?: SandboxMode;
   flyTarget?: { lon: number; lat: number; zoom?: number; key: number } | null;
   initialCamera?: { lon: number; lat: number; zoom: number } | null;
@@ -22,6 +41,9 @@ interface MapWorkspaceProps {
   onDecisionClick: (decision: Decision) => void;
   onMapClick?: (lon: number, lat: number) => void;
   onCameraChange?: (camera: { lon: number; lat: number; zoom: number }) => void;
+  onCorridorClick?: (corridor: Corridor) => void;
+  onShockHub?: (hub: Hub) => void;
+  onMapReady?: (handle: MapHandle) => void;
 }
 
 interface MapRefs {
@@ -43,14 +65,31 @@ function decisionLocation(scenario: Scenario, decision: Decision, index: number)
 
 export function MapWorkspace(props: MapWorkspaceProps) {
   const { scenario, sim, ghostSim, ghost, year, pathChoices } = props;
+  const overlays: MapOverlays = props.overlays ?? { particles: true, epidemic: false, isochrones: false };
   const containerRef = useRef<HTMLDivElement | null>(null);
   const refs = useRef<MapRefs>({ map: null, markers: [], loaded: false });
-  const callbacks = useRef({ onHubClick: props.onHubClick, onDecisionClick: props.onDecisionClick, onMapClick: props.onMapClick, onCameraChange: props.onCameraChange, sandboxMode: props.sandboxMode });
+  const callbacks = useRef({
+    onHubClick: props.onHubClick,
+    onDecisionClick: props.onDecisionClick,
+    onMapClick: props.onMapClick,
+    onCameraChange: props.onCameraChange,
+    onCorridorClick: props.onCorridorClick,
+    onShockHub: props.onShockHub,
+    onMapReady: props.onMapReady,
+    sandboxMode: props.sandboxMode,
+    shockMode: props.shockMode,
+    scenario,
+  });
   callbacks.current.onHubClick = props.onHubClick;
   callbacks.current.onDecisionClick = props.onDecisionClick;
   callbacks.current.onMapClick = props.onMapClick;
   callbacks.current.onCameraChange = props.onCameraChange;
+  callbacks.current.onCorridorClick = props.onCorridorClick;
+  callbacks.current.onShockHub = props.onShockHub;
+  callbacks.current.onMapReady = props.onMapReady;
   callbacks.current.sandboxMode = props.sandboxMode;
+  callbacks.current.shockMode = props.shockMode;
+  callbacks.current.scenario = scenario;
   const initialCamera = useRef(props.initialCamera);
   const lastScenario = useRef(scenario.id);
 
@@ -64,6 +103,7 @@ export function MapWorkspace(props: MapWorkspaceProps) {
       zoom: camera ? camera.zoom : scenario.zoom,
       attributionControl: false,
       dragRotate: false,
+      canvasContextAttributes: { preserveDrawingBuffer: true },
     });
     refs.current.map = map;
     const applyZoom = () => {
@@ -80,9 +120,34 @@ export function MapWorkspace(props: MapWorkspaceProps) {
         callbacks.current.onMapClick?.(e.lngLat.lng, e.lngLat.lat);
       }
     });
+    map.on('click', 'corridors-hit', (e: maplibregl.MapMouseEvent & { features?: maplibregl.MapGeoJSONFeature[] }) => {
+      if (!callbacks.current.shockMode) return;
+      const corridorId = e.features?.[0]?.properties?.corridorId;
+      const corridor = callbacks.current.scenario.corridors.find((c) => c.id === corridorId);
+      if (corridor) callbacks.current.onCorridorClick?.(corridor);
+    });
+    map.on('mouseenter', 'corridors-hit', () => {
+      if (callbacks.current.shockMode) map.getCanvas().style.cursor = 'crosshair';
+    });
+    map.on('mouseleave', 'corridors-hit', () => {
+      map.getCanvas().style.cursor = '';
+    });
     map.on('moveend', () => {
       const center = map.getCenter();
       callbacks.current.onCameraChange?.({ lon: center.lng, lat: center.lat, zoom: map.getZoom() });
+    });
+    callbacks.current.onMapReady?.({
+      capture: () => {
+        try {
+          return map.getCanvas().toDataURL('image/png');
+        } catch {
+          return null;
+        }
+      },
+      camera: () => {
+        const center = map.getCenter();
+        return { lon: center.lng, lat: center.lat, zoom: map.getZoom() };
+      },
     });
     const resize = () => map.resize();
     window.addEventListener('resize', resize);
@@ -120,8 +185,11 @@ export function MapWorkspace(props: MapWorkspaceProps) {
     const map = refs.current.map;
     if (!map) return;
     const canvas = map.getCanvas();
-    if (canvas) canvas.style.cursor = props.sandboxMode && props.sandboxMode !== 'idle' ? 'crosshair' : '';
-  }, [props.sandboxMode]);
+    if (canvas) {
+      canvas.style.cursor =
+        (props.sandboxMode && props.sandboxMode !== 'idle') || props.shockMode ? 'crosshair' : '';
+    }
+  }, [props.sandboxMode, props.shockMode]);
 
   useEffect(() => {
     const map = refs.current.map;
@@ -164,6 +232,21 @@ export function MapWorkspace(props: MapWorkspaceProps) {
     }));
     setSourceData(map, 'basins', { type: 'FeatureCollection', features: basinFeatures });
 
+    const hubById = new Map(scenario.hubs.map((h) => [h.id, h]));
+    const corridorFeatures = scenario.corridors.flatMap((c) => {
+      const a = hubById.get(c.from);
+      const b = hubById.get(c.to);
+      if (!a || !b) return [];
+      return [
+        {
+          type: 'Feature' as const,
+          properties: { corridorId: c.id, mode: c.mode },
+          geometry: { type: 'LineString' as const, coordinates: [[a.lon, a.lat], [b.lon, b.lat]] },
+        },
+      ];
+    });
+    setSourceData(map, 'corridors-hit', { type: 'FeatureCollection', features: corridorFeatures });
+
     if (map.getLayer('ghost-routes-line')) {
       map.setPaintProperty('ghost-routes-line', 'line-opacity', ghost ? 0.55 : 0);
     }
@@ -184,6 +267,96 @@ export function MapWorkspace(props: MapWorkspaceProps) {
 
   useEffect(() => {
     const map = refs.current.map;
+    if (!map || !refs.current.loaded) return;
+    const hubById = new Map(scenario.hubs.map((h) => [h.id, h]));
+    const features = overlays.epidemic
+      ? (props.epidemic ?? []).flatMap((entry) => {
+          const hub = hubById.get(entry.hubId);
+          if (!hub) return [];
+          return [
+            {
+              type: 'Feature' as const,
+              properties: { hubId: entry.hubId, intensity: entry.intensity },
+              geometry: { type: 'Point' as const, coordinates: [hub.lon, hub.lat] },
+            },
+          ];
+        })
+      : [];
+    setSourceData(map, 'epidemic-front', { type: 'FeatureCollection', features });
+  }, [scenario, props.epidemic, overlays.epidemic]);
+
+  useEffect(() => {
+    const map = refs.current.map;
+    if (!map || !refs.current.loaded) return;
+    const features = overlays.isochrones
+      ? (props.isochrones ?? []).flatMap((band) =>
+          band.rings.length === 0
+            ? []
+            : [
+                {
+                  type: 'Feature' as const,
+                  properties: { band: band.band, threshold: band.threshold },
+                  geometry: {
+                    type: 'MultiPolygon' as const,
+                    coordinates: band.rings.map((ring) => [ring]),
+                  },
+                },
+              ],
+        )
+      : [];
+    setSourceData(map, 'isochrones', { type: 'FeatureCollection', features });
+  }, [props.isochrones, overlays.isochrones]);
+
+  useEffect(() => {
+    const map = refs.current.map;
+    if (!map || !refs.current.loaded) return;
+    const wants = Boolean(props.playing) && overlays.particles;
+    if (!wants) {
+      setSourceData(map, 'flow-particles', EMPTY_FC);
+      return;
+    }
+    let raf = 0;
+    let phase = 0;
+    let last = performance.now();
+    let lastPush = 0;
+    const speed = Math.max(0.5, props.speed ?? 1);
+    const routes = sim.routes;
+    const tick = (now: number) => {
+      const dt = Math.min(250, now - last) / 1000;
+      last = now;
+      phase = (phase + dt * 0.07 * speed) % 1;
+      if (now - lastPush > 90) {
+        lastPush = now;
+        const features = routes.flatMap((route, routeIndex) => {
+          const points = [0, 1].flatMap((offset) => {
+            const fraction = (phase + offset * 0.5 + routeIndex * 0.117) % 1;
+            const point = pointAlongLine(route.coordinates, fraction);
+            return point
+              ? [
+                  {
+                    type: 'Feature' as const,
+                    properties: { mode: route.mode, volume: route.volume },
+                    geometry: { type: 'Point' as const, coordinates: point },
+                  },
+                ]
+              : [];
+          });
+          return points;
+        });
+        setSourceData(map, 'flow-particles', { type: 'FeatureCollection', features });
+      }
+      raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => {
+      cancelAnimationFrame(raf);
+      setSourceData(map, 'flow-particles', EMPTY_FC);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [props.playing, props.speed, overlays.particles, sim.routes]);
+
+  useEffect(() => {
+    const map = refs.current.map;
     if (!map) return;
     refs.current.markers.forEach((m) => m.remove());
     refs.current.markers = [];
@@ -192,7 +365,7 @@ export function MapWorkspace(props: MapWorkspaceProps) {
       el.type = 'button';
       const minor = hub.kind !== 'capital' && hub.kind !== 'port' && hub.baseWealth < 64;
       el.className = `hub-marker hub-${hub.kind ?? 'city'}${minor ? ' minor' : ''}`;
-      el.title = `${hub.name} · click for dossier`;
+      el.title = props.shockMode ? `${hub.name} · inject a shock` : `${hub.name} · click for dossier`;
       const dot = document.createElement('span');
       dot.className = 'hub-dot';
       const label = document.createElement('span');
@@ -201,7 +374,8 @@ export function MapWorkspace(props: MapWorkspaceProps) {
       el.append(dot, label);
       el.addEventListener('click', (ev) => {
         ev.stopPropagation();
-        callbacks.current.onHubClick(hub);
+        if (callbacks.current.shockMode) callbacks.current.onShockHub?.(hub);
+        else callbacks.current.onHubClick(hub);
       });
       const marker = new maplibregl.Marker({ element: el, anchor: 'left' })
         .setLngLat([hub.lon, hub.lat])
@@ -225,7 +399,7 @@ export function MapWorkspace(props: MapWorkspaceProps) {
         .addTo(map);
       refs.current.markers.push(marker);
     });
-  }, [scenario, year, pathChoices]);
+  }, [scenario, year, pathChoices, props.shockMode]);
 
   useEffect(() => {
     const map = refs.current.map;
@@ -250,8 +424,12 @@ export function MapWorkspace(props: MapWorkspaceProps) {
 }
 
 function setSourceData(map: MLMap, id: string, data: unknown): void {
-  const src = map.getSource(id) as { setData?: (d: unknown) => void } | undefined;
-  src?.setData?.(data);
+  try {
+    const src = map.getSource(id) as { setData?: (d: unknown) => void } | undefined;
+    src?.setData?.(data);
+  } catch {
+    // A source can disappear during teardown; the map is decorative at that point.
+  }
 }
 
 function setSources(map: MLMap): void {
@@ -259,11 +437,15 @@ function setSources(map: MLMap): void {
     if (!map.getSource(id)) map.addSource(id, { type: 'geojson', data: data as never });
   };
   addSource('influence', EMPTY_FC);
+  addSource('isochrones', EMPTY_FC);
   addSource('basins', EMPTY_FC);
   addSource('ghost-routes', EMPTY_FC);
   addSource('alt-routes', EMPTY_FC);
   addSource('flow-lines', EMPTY_FC);
+  addSource('corridors-hit', EMPTY_FC);
+  addSource('flow-particles', EMPTY_FC);
   addSource('hubs', EMPTY_FC);
+  addSource('epidemic-front', EMPTY_FC);
 
   const addLayer = (layer: Parameters<MLMap['addLayer']>[0]) => {
     if (!map.getLayer(layer.id)) map.addLayer(layer);
@@ -274,6 +456,23 @@ function setSources(map: MLMap): void {
     type: 'fill',
     source: 'influence',
     paint: { 'fill-color': '#B45309', 'fill-opacity': 0.06 },
+  });
+  addLayer({
+    id: 'isochrones-fill',
+    type: 'fill',
+    source: 'isochrones',
+    paint: {
+      'fill-color': [
+        'match',
+        ['get', 'band'],
+        0, '#2F5D6B',
+        1, '#4C7070',
+        2, '#B45309',
+        3, '#9A3412',
+        '#6B1D2F',
+      ],
+      'fill-opacity': 0.14,
+    },
   });
   addLayer({
     id: 'basins-line',
@@ -326,6 +525,34 @@ function setSources(map: MLMap): void {
     },
   });
   addLayer({
+    id: 'corridors-hit',
+    type: 'line',
+    source: 'corridors-hit',
+    paint: {
+      'line-color': '#6B1D2F',
+      'line-width': 12,
+      'line-opacity': 0.01,
+    },
+  });
+  addLayer({
+    id: 'flow-particles',
+    type: 'circle',
+    source: 'flow-particles',
+    paint: {
+      'circle-color': [
+        'match',
+        ['get', 'mode'],
+        'rail', '#6B1D2F',
+        'river', '#2F5D6B',
+        'sea', '#356F66',
+        '#B45309',
+      ],
+      'circle-radius': 2.4,
+      'circle-opacity': 0.9,
+      'circle-blur': 0.35,
+    },
+  });
+  addLayer({
     id: 'hub-glow',
     type: 'circle',
     source: 'hubs',
@@ -346,6 +573,20 @@ function setSources(map: MLMap): void {
       'circle-stroke-width': 1.1,
       'circle-radius': ['interpolate', ['linear'], ['get', 'prosperity'], 0, 3, 50, 7, 100, 13],
       'circle-stroke-opacity': 0.8,
+    },
+  });
+  addLayer({
+    id: 'epidemic-front',
+    type: 'circle',
+    source: 'epidemic-front',
+    paint: {
+      'circle-color': '#9A3412',
+      'circle-opacity': ['interpolate', ['linear'], ['get', 'intensity'], 0, 0, 1, 0.45],
+      'circle-radius': ['interpolate', ['linear'], ['get', 'intensity'], 0, 4, 1, 34],
+      'circle-stroke-color': '#6B1D2F',
+      'circle-stroke-width': 1,
+      'circle-stroke-opacity': 0.5,
+      'circle-blur': 0.5,
     },
   });
 }

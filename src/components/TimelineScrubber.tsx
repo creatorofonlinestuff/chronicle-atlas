@@ -1,4 +1,6 @@
 import type { DecisionChoice, EventPin, Scenario } from '../data/types';
+import { interpolateSeries, type ReplayDiagnostics } from '../sim/replay';
+import { Sparkline } from './Sparkline';
 
 interface TimelineScrubberProps {
   scenario: Scenario;
@@ -6,6 +8,7 @@ interface TimelineScrubberProps {
   playing: boolean;
   speed: number;
   choices: DecisionChoice[];
+  diagnostics: ReplayDiagnostics;
   onYear: (year: number) => void;
   onTogglePlay: () => void;
   onSpeed: (speed: number) => void;
@@ -47,7 +50,7 @@ export function TimelineScrubber(props: TimelineScrubberProps) {
           <span className="year-era">{scenario.era}</span>
         </div>
         <div className="speed-group" role="group" aria-label="Playback speed">
-          {[1, 2, 5].map((s) => (
+          {[1, 2, 5, 10].map((s) => (
             <button
               key={s}
               type="button"
@@ -64,6 +67,32 @@ export function TimelineScrubber(props: TimelineScrubberProps) {
         <button type="button" className="step-button" onClick={() => props.onYear(clamp(year + 10))} title="Forward one decade (→)">
           10 ›
         </button>
+        <div className="replay-diagnostics" aria-label="Live replay diagnostics">
+          <div className="diag">
+            <span className="diag-label">Fiedler λ₂</span>
+            <Sparkline
+              series={[{ values: props.diagnostics.fiedler, color: '#2F5D6B' }]}
+              width={104}
+              height={24}
+              ariaLabel="Fiedler connectivity over the era"
+            />
+            <span className="diag-value num">
+              {interpolateSeries(props.diagnostics.years, props.diagnostics.fiedler, year).toFixed(3)}
+            </span>
+          </div>
+          <div className="diag">
+            <span className="diag-label">Turchin PSI</span>
+            <Sparkline
+              series={[{ values: props.diagnostics.psi, color: '#6B1D2F' }]}
+              width={104}
+              height={24}
+              ariaLabel="Turchin political stress over the era"
+            />
+            <span className="diag-value num">
+              {interpolateSeries(props.diagnostics.years, props.diagnostics.psi, year).toFixed(1)}
+            </span>
+          </div>
+        </div>
       </div>
       <div className="track-wrap">
         <div className="event-ticks" aria-hidden={false}>

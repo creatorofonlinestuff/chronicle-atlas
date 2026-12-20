@@ -577,26 +577,41 @@ export function turchinPsi(input: {
   const emp = input.elites / Math.max(1, input.offices);
   const sfd = input.debt / Math.max(1e-6, input.revenue);
   const psi = mmp * emp * sfd;
-  const normalized = psi / (1 + psi);
+  const normalized = Math.tanh(Math.log1p(Math.max(0, psi)) / 5);
   return { psi, mmp, emp, sfd, normalized };
 }
 
-export function turchinModel(ctx: ModelContext): ModelResult {
-  const population = totalPopulation(ctx.sim) * 1000;
-  const gdp = Object.values(ctx.sim.hubs).reduce((s, h) => s + h.gdp, 0);
-  const elites = Object.values(ctx.sim.hubs).filter((h) => h.prosperity > 65).length;
-  const offices = ctx.scenario.factions.length * 2 + 1;
-  const debt = 0.6 + Math.max(0, ctx.year - ctx.scenario.startYear) * 0.003 + Math.max(0, -ctx.sim.metrics.tradeVolume / 150);
-  const revenue = Math.max(1, ctx.sim.metrics.tradeVolume * 0.12);
-  const res = turchinPsi({
+export function turchinInputs(
+  scenario: Scenario,
+  sim: SimState,
+  year: number,
+): {
+  population: number;
+  realWage: number;
+  incomePerCapita: number;
+  elites: number;
+  offices: number;
+  debt: number;
+  revenue: number;
+} {
+  const population = totalPopulation(sim) * 1000;
+  const gdp = Object.values(sim.hubs).reduce((s, h) => s + h.gdp, 0);
+  return {
     population,
-    realWage: 0.5 + ctx.sim.metrics.avgProsperity / 100,
+    realWage: 0.5 + sim.metrics.avgProsperity / 100,
     incomePerCapita: gdp / Math.max(1, population / 1000),
-    elites,
-    offices,
-    debt,
-    revenue,
-  });
+    elites: Object.values(sim.hubs).filter((h) => h.prosperity > 65).length,
+    offices: scenario.factions.length * 2 + 1,
+    debt:
+      0.6 +
+      Math.max(0, year - scenario.startYear) * 0.003 +
+      Math.max(0, -sim.metrics.tradeVolume / 150),
+    revenue: Math.max(1, sim.metrics.tradeVolume * 0.12),
+  };
+}
+
+export function turchinModel(ctx: ModelContext): ModelResult {
+  const res = turchinPsi(turchinInputs(ctx.scenario, ctx.sim, ctx.year));
   return {
     id: 'turchin',
     value: res.normalized * 100,

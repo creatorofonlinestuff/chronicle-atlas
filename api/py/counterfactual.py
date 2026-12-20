@@ -79,7 +79,7 @@ def political_stress_index(population, real_wage, income_per_capita, elites, off
         "mmp": round(mmp, 6),
         "emp": round(emp, 6),
         "sfd": round(sfd, 6),
-        "normalized": round(psi / (1.0 + psi), 6),
+        "normalized": round(math.tanh(math.log1p(max(0.0, psi)) / 5.0), 6),
     }
 
 

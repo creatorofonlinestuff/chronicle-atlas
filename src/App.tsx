@@ -5,7 +5,8 @@ import { DispatchModal } from './components/DispatchModal';
 import { DossierDrawer } from './components/DossierDrawer';
 import { EventDossier } from './components/EventDossier';
 import { FileAnalyzer } from './components/FileAnalyzer';
-import { MapWorkspace, type SandboxMode } from './components/MapWorkspace';
+import { MapWorkspace, type MapHandle, type MapOverlays, type SandboxMode } from './components/MapWorkspace';
+import { ShockPanel, type ShockPreviewRow } from './components/ShockPanel';
 import { NotesDrawer } from './components/NotesDrawer';
 import { SandboxToolbar } from './components/SandboxToolbar';
 import { ScenarioDrawer } from './components/ScenarioDrawer';
@@ -28,9 +29,12 @@ import { callJson } from './lib/api';
 import { playChime } from './lib/audio';
 import { choicesFromShare, encodeState, parseHash, shareUrl } from './lib/encode';
 import { haversineKm } from './lib/geo';
+import { buildBroadsheet } from './lib/broadsheet';
 import { createNote, noteStore, type ChronicleNote } from './lib/notes';
 import { defaultSession, sessionStore, type CameraState, type SessionSnapshot } from './lib/session';
+import { applyShocks, createShock, type Shock, type ShockType } from './lib/shocks';
 import { WORLD_GAZETTEER } from './lib/topicStudio';
+import { epidemicFront, isochronesNow, realityDivergenceJs, replayDiagnostics } from './sim/replay';
 import { generateDispatch, type DispatchArticle } from './sim/dispatch';
 import { solveScenarioDiplomacy, type DiplomacyResult } from './sim/diplomacy';
 import {
@@ -137,6 +141,16 @@ export default function App() {
   const [sandboxHubs, setSandboxHubs] = useState<Hub[]>(boot.sandboxHubs);
   const [sandboxCorridors, setSandboxCorridors] = useState<Corridor[]>(boot.sandboxCorridors);
   const [pendingHub, setPendingHub] = useState<Hub | null>(null);
+  const [shocks, setShocks] = useState<Shock[]>([]);
+  const [shockMode, setShockMode] = useState(false);
+  const [shockTarget, setShockTarget] = useState<{ kind: 'hub' | 'corridor'; id: string } | null>(null);
+  const [shockType, setShockType] = useState<ShockType | null>(null);
+  const [overlays, setOverlays] = useState<MapOverlays>({
+    particles: true,
+    epidemic: false,
+    isochrones: false,
+  });
+  const mapHandle = useRef<MapHandle | null>(null);
   const [sound, setSound] = useState(false);
   const [engines, setEngines] = useState<EngineStatus>({ econ: 'local', hydro: 'local', diplomacy: 'local', timeline: 'local' });
   const [remoteHydro, setRemoteHydro] = useState<HydroResult | null>(null);
@@ -158,6 +172,8 @@ export default function App() {
     };
   }, [baseScenario, sandboxHubs, sandboxCorridors]);
 
+  const simScenario = useMemo(() => applyShocks(scenario, shocks), [scenario, shocks]);
+
   const setYear = useCallback(
     (next: number) => {
       setYearState(Math.min(scenario.range[1], Math.max(scenario.range[0], Math.round(next))));
@@ -166,8 +182,8 @@ export default function App() {
   );
 
   const sim = useMemo(
-    () => simulate(scenario, year, path, { monsoon, dams, gauge }),
-    [scenario, year, path, monsoon, dams, gauge],
+    () => simulate(simScenario, year, path, { monsoon, dams, gauge }),
+    [simScenario, year, path, monsoon, dams, gauge],
   );
   const historicalPath = useMemo(() => historicalChoices(scenario, year), [scenario, year]);
   const ghostSim = useMemo(
@@ -176,13 +192,16 @@ export default function App() {
   );
 
   const hydroNetwork = useMemo(
-    () => buildHydroNetwork(scenario, { monsoon, dams, gauge }),
-    [scenario, monsoon, dams, gauge],
+    () => buildHydroNetwork(simScenario, { monsoon, dams, gauge }),
+    [simScenario, monsoon, dams, gauge],
   );
   const localHydro = useMemo(() => solveHydro(hydroNetwork), [hydroNetwork]);
   const hydro = remoteHydro ?? localHydro;
 
-  const localDiplomacy = useMemo(() => solveScenarioDiplomacy(scenario, diploFixed), [scenario, diploFixed]);
+  const localDiplomacy = useMemo(
+    () => solveScenarioDiplomacy(simScenario, diploFixed),
+    [simScenario, diploFixed],
+  );
   const diplomacy = remoteDiplomacy ?? localDiplomacy;
 
   const branchRoot = useMemo(() => branchTree(scenario, visited), [scenario, visited]);
@@ -193,7 +212,7 @@ export default function App() {
     if (compareKeys.length !== 2) return [];
     return compareKeys.map((key) => {
       const branchPath = visited.find((p) => pathKey(p) === key) ?? [];
-      const s = simulate(scenario, year, branchPath, { monsoon, dams, gauge });
+      const s = simulate(simScenario, year, branchPath, { monsoon, dams, gauge });
       const div = divergenceFromHistory(scenario, branchPath, year);
       const last = branchPath[branchPath.length - 1];
       const label = last
@@ -208,11 +227,11 @@ export default function App() {
         prosperity: s.metrics.avgProsperity,
       };
     });
-  }, [compareKeys, visited, scenario, year, monsoon, dams, gauge]);
+  }, [compareKeys, visited, scenario, simScenario, year, monsoon, dams, gauge]);
 
   const sparkAlt = useMemo<SparkPoint[]>(
-    () => (panel === 'warroom' ? sparkline(scenario, path, { monsoon, dams, gauge }, 5) : []),
-    [panel, scenario, path, monsoon, dams, gauge],
+    () => (panel === 'warroom' ? sparkline(simScenario, path, { monsoon, dams, gauge }, 5) : []),
+    [panel, simScenario, path, monsoon, dams, gauge],
   );
   const sparkHist = useMemo<SparkPoint[]>(
     () =>
@@ -221,11 +240,83 @@ export default function App() {
         : [],
     [panel, scenario, monsoon, dams, gauge],
   );
+
+  const diagnostics = useMemo(
+    () => replayDiagnostics(simScenario, path, { monsoon, dams, gauge }, 10),
+    [simScenario, path, monsoon, dams, gauge],
+  );
+
+  const epidemic = useMemo(
+    () => (overlays.epidemic ? epidemicFront(simScenario, sim) : []),
+    [overlays.epidemic, simScenario, sim],
+  );
+
+  const isochrones = useMemo(
+    () =>
+      overlays.isochrones
+        ? isochronesNow(
+            {
+              scenario: simScenario,
+              year,
+              sim,
+              ghost: ghostSim ?? sim,
+              path,
+              monsoon,
+              dams,
+              gauge,
+            },
+            80,
+          )
+        : null,
+    [overlays.isochrones, simScenario, year, sim, ghostSim, path, monsoon, dams, gauge],
+  );
+
+  const shockPreview = useMemo<ShockPreviewRow[]>(() => {
+    if (!shockTarget || !shockType) return [];
+    const candidate = createShock(shockType, shockTarget.kind, shockTarget.id);
+    const draftScenario = applyShocks(scenario, [...shocks, candidate]);
+    const draftSim = simulate(draftScenario, year, path, { monsoon, dams, gauge });
+    const baseModels = evaluateAllModels({
+      scenario: simScenario,
+      year,
+      sim,
+      ghost: ghostSim ?? sim,
+      path,
+      monsoon,
+      dams,
+      gauge,
+    });
+    const draftModels = evaluateAllModels({
+      scenario: draftScenario,
+      year,
+      sim: draftSim,
+      ghost: ghostSim ?? sim,
+      path,
+      monsoon,
+      dams,
+      gauge,
+    });
+    return baseModels
+      .map((m, index) => {
+        const draft = draftModels[index];
+        const scale = (Math.abs(m.value) + Math.abs(draft.value)) / 2;
+        const delta = Math.abs(draft.value - m.value) / Math.max(1e-9, scale);
+        return {
+          id: m.id,
+          name: MODEL_BY_ID_ALL[m.id]?.short ?? m.id,
+          before: m.value,
+          after: draft.value,
+          delta,
+        };
+      })
+      .sort((a, b) => b.delta - a.delta)
+      .slice(0, 5);
+  }, [shockTarget, shockType, shocks, scenario, simScenario, year, sim, ghostSim, path, monsoon, dams, gauge]);
   const models = useMemo(
     () =>
       panel === 'warroom'
         ? evaluateAllModels({
-            scenario,
+            scenario: simScenario,
             year,
             sim,
             ghost: ghostSim ?? sim,
@@ -235,7 +326,7 @@ export default function App() {
             gauge,
           })
         : [],
-    [panel, scenario, year, sim, ghostSim, path, monsoon, dams, gauge],
+    [panel, simScenario, year, sim, ghostSim, path, monsoon, dams, gauge],
   );
 
   useEffect(() => {
@@ -339,6 +430,7 @@ export default function App() {
         setEventDossier(null);
         setDispatchOpen(false);
         setStudioOpen(false);
+        setShockTarget(null);
       }
     };
     window.addEventListener('keydown', onKey);
@@ -368,7 +460,7 @@ export default function App() {
   useEffect(() => {
     if (panel !== 'warroom') return;
     let alive = true;
-    const payload = enginePayload(scenario, year, path, { monsoon, dams, gauge });
+    const payload = enginePayload(simScenario, year, path, { monsoon, dams, gauge });
     callJson<EconEcho>('/api/go/sim-engine', payload).then((res) => {
       if (!alive) return;
       const agrees =
@@ -445,6 +537,10 @@ export default function App() {
     setSandboxMode('idle');
     setPendingHub(null);
     setDispatch(null);
+    setShocks([]);
+    setShockTarget(null);
+    setShockType(null);
+    setShockMode(false);
     dismissed.current.clear();
   };
 
@@ -499,7 +595,7 @@ export default function App() {
     setOpenDecision(null);
     setPlaying(false);
     if (!option.historical) {
-      const nextSim = simulate(scenario, nextYear, next, { monsoon, dams, gauge });
+      const nextSim = simulate(simScenario, nextYear, next, { monsoon, dams, gauge });
       setDispatch(generateDispatch(scenario, nextYear, next, nextSim.metrics));
       setOracleGrounding([]);
       setDispatchOpen(true);
@@ -713,8 +809,63 @@ export default function App() {
     setYear(event.year);
     setEventDossier(event);
     setDossier(null);
+    setShockTarget(null);
     const hub = event.hubId ? scenario.hubs.find((h) => h.id === event.hubId) : undefined;
     if (hub) setFlyTarget({ lon: hub.lon, lat: hub.lat, zoom: 6.2, key: Date.now() });
+  };
+
+  const openShockHub = (hub: Hub) => {
+    setShockTarget({ kind: 'hub', id: hub.id });
+    setShockType(null);
+    setDossier(null);
+    setEventDossier(null);
+    setPanel(null);
+  };
+
+  const openShockCorridor = (corridor: Corridor) => {
+    setShockTarget({ kind: 'corridor', id: corridor.id });
+    setShockType(null);
+    setDossier(null);
+    setEventDossier(null);
+    setPanel(null);
+  };
+
+  const injectShock = () => {
+    if (!shockTarget || !shockType) return;
+    const shock = createShock(shockType, shockTarget.kind, shockTarget.id);
+    setShocks((current) => (current.some((s) => s.id === shock.id) ? current : [...current, shock]));
+    setShockType(null);
+    if (sound) playChime('fork');
+  };
+
+  const exportBroadsheet = () => {
+    const article = dispatch ?? generateDispatch(scenario, year, path, sim.metrics);
+    const mapImage = mapHandle.current?.capture() ?? null;
+    const divergence = realityDivergenceJs(sim, ghostSim ?? sim);
+    const { svg, filename } = buildBroadsheet({
+      scenarioTitle: scenario.title,
+      year,
+      branch: activeKey,
+      divergence,
+      dispatch: {
+        headline: article.headline,
+        subhead: article.subhead,
+        paragraphs: article.paragraphs,
+        cable: article.cable,
+      },
+      metrics: [
+        { label: 'GDP index', value: fmtInt(sim.metrics.gdpIndex) },
+        { label: 'Trade volume', value: sim.metrics.tradeVolume.toFixed(1) },
+        { label: 'Average prosperity', value: sim.metrics.avgProsperity.toFixed(1) },
+        { label: 'Famine risk', value: `${(sim.metrics.famineRisk * 100).toFixed(0)}%` },
+        { label: 'Water stress', value: `${(sim.metrics.waterStress * 100).toFixed(0)}%` },
+        { label: 'Peak corridor load', value: `${(sim.metrics.maxUtilization * 100).toFixed(0)}%` },
+      ],
+      grounding: oracleGrounding,
+      mapImage,
+    });
+    downloadFile(filename, svg, 'image/svg+xml');
+    setToast(mapImage ? 'Archival broadsheet exported with the map view.' : 'Archival broadsheet exported (map capture unavailable).');
   };
 
   const toggleDam = (id: string) => {
@@ -821,6 +972,12 @@ export default function App() {
           ghost={ghost}
           year={year}
           pathChoices={path}
+          playing={playing}
+          speed={speed}
+          overlays={overlays}
+          epidemic={epidemic}
+          isochrones={isochrones}
+          shockMode={shockMode}
           sandboxMode={scenario.sandbox ? sandboxMode : 'idle'}
           flyTarget={flyTarget}
           initialCamera={boot.camera}
@@ -828,6 +985,11 @@ export default function App() {
           onHubClick={onHubClick}
           onDecisionClick={openDecisionFor}
           onMapClick={onMapClick}
+          onCorridorClick={openShockCorridor}
+          onShockHub={openShockHub}
+          onMapReady={(handle) => {
+            mapHandle.current = handle;
+          }}
         />
 
         <section className="atlas-readout" aria-label="Current atlas readout">
@@ -848,6 +1010,41 @@ export default function App() {
             <span><i className="line-swatch river" /> river basins</span>
             <button type="button" className={`chip tiny ${ghost ? 'active' : ''}`} onClick={() => setGhost((g) => !g)}>
               Ghost {ghost ? 'on' : 'off'}
+            </button>
+            <button
+              type="button"
+              className={`chip tiny ${overlays.particles ? 'active' : ''}`}
+              aria-pressed={overlays.particles}
+              onClick={() => setOverlays((o) => ({ ...o, particles: !o.particles }))}
+            >
+              Flow
+            </button>
+            <button
+              type="button"
+              className={`chip tiny ${overlays.epidemic ? 'active' : ''}`}
+              aria-pressed={overlays.epidemic}
+              onClick={() => setOverlays((o) => ({ ...o, epidemic: !o.epidemic }))}
+            >
+              Epi
+            </button>
+            <button
+              type="button"
+              className={`chip tiny ${overlays.isochrones ? 'active' : ''}`}
+              aria-pressed={overlays.isochrones}
+              onClick={() => setOverlays((o) => ({ ...o, isochrones: !o.isochrones }))}
+            >
+              Iso
+            </button>
+            <button
+              type="button"
+              className={`chip tiny ${shockMode ? 'active' : ''}`}
+              aria-pressed={shockMode}
+              onClick={() => setShockMode((s) => !s)}
+            >
+              Shock {shockMode ? 'on' : 'off'}
+            </button>
+            <button type="button" className="chip tiny" onClick={exportBroadsheet}>
+              Broadsheet
             </button>
           </div>
         </section>
@@ -877,6 +1074,7 @@ export default function App() {
           playing={playing}
           speed={speed}
           choices={path}
+          diagnostics={diagnostics}
           onYear={setYear}
           onTogglePlay={() => setPlaying((p) => !p)}
           onSpeed={setSpeed}
@@ -942,6 +1140,25 @@ export default function App() {
             onExportJson={exportJson}
             onExportMarkdown={exportMarkdown}
             onClose={() => setPanel(null)}
+          />
+        )}
+
+        {shockTarget && (
+          <ShockPanel
+            scenario={scenario}
+            target={shockTarget}
+            year={year}
+            active={shocks}
+            selectedType={shockType}
+            preview={shockPreview}
+            onSelectType={setShockType}
+            onInject={injectShock}
+            onRemove={(id) => setShocks((current) => current.filter((s) => s.id !== id))}
+            onClear={() => {
+              setShocks([]);
+              setShockType(null);
+            }}
+            onClose={() => setShockTarget(null)}
           />
         )}
 

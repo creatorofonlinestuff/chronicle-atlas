@@ -19,6 +19,26 @@ describe('Chronicle · Atlas app shell', () => {
     expect(screen.getByTestId('map-workspace')).toBeInTheDocument();
     expect(screen.getByRole('slider', { name: 'Year' })).toBeInTheDocument();
     expect(screen.getByText('Grand Trunk Road & Subcontinental Trade')).toBeInTheDocument();
+    expect(screen.getByText('Fiedler λ₂')).toBeInTheDocument();
+    expect(screen.getByText('Turchin PSI')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '10x' })).toBeInTheDocument();
+  });
+
+  it('toggles replay overlays, shock mode and speed', () => {
+    render(<App />);
+    const flow = screen.getByRole('button', { name: 'Flow' });
+    expect(flow).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(flow);
+    expect(flow).toHaveAttribute('aria-pressed', 'false');
+    const epidemic = screen.getByRole('button', { name: 'Epi' });
+    fireEvent.click(epidemic);
+    expect(epidemic).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(screen.getByRole('button', { name: 'Iso' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Shock off' }));
+    expect(screen.getByRole('button', { name: 'Shock on' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '10x' }));
+    expect(screen.getByRole('button', { name: '10x' })).toHaveClass('active');
+    expect(screen.getByRole('button', { name: 'Broadsheet' })).toBeInTheDocument();
   });
 
   it('switches scenarios from the library', () => {
