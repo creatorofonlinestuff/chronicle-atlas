@@ -117,3 +117,12 @@ Updated test tallies: Vitest 242, pytest 57, Go 34, Rust 9.
 
 Updated test tallies: Vitest 260, pytest 57, Go 34, Rust 9 (Go and Rust require toolchains).
 
+## Level 6 additions
+
+- **Archival Command Rail** (`src/components/ArchivalRail.tsx`) replaces the bottom command dock and the always-visible scrubber: the map is full-bleed and the five rail clusters open Sheets - Era & Timeline (`EraSheet`), 34-Model Lens (`ModelsSheet`), Shock Injector (`ShockSheet`), War Room & Oracle (`WarRoomSheet` embedding `WarRoom`) and Source Analyzers (`ArchiveSheet`).
+- Map-layer toggles, the split comparator and broadsheet export live in the readout's Layers popover (`src/components/ui/popover.tsx`).
+- `WarRoom` supports `embedded` mode for Sheet hosting; keep the midnight/gold/parchment tokens and do not add Tailwind.
+- The Shock Injector builds its delta cards with `splitDeltas` from `src/lib/split.ts`; injected shocks stay ephemeral and are never written to `SessionSnapshot`.
+
+Updated test tallies: Vitest 261, pytest 57, Go 34, Rust 9 (Go and Rust require toolchains).
+

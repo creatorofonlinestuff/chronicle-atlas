@@ -99,3 +99,10 @@ Captured with the Playwright browser at `1440x900` and `390x844`; the PNGs live 
 - `docs/visual-audit/level5-source-archive-390x844.png` - mobile Source Archive: recorded-ink versus branch metric strip, kind tabs and paraphrased primary-source folios.
 - Known dev-only noise persists: the MapLibre worker is copied only during `npm run build`, so the `vite dev` map canvas stays blank in these captures.
 
+
+## 2026-12-20 - Level 6 captures: command rail, shock injector and era sheet
+
+- `docs/visual-audit/level6-command-rail-1440x900.png` - full-bleed map with the floating Archival Command Rail (Era, Models 34, Shocks, War Room, Sources) and the compact readout.
+- `docs/visual-audit/level6-shock-injector-1440x900.png` - Shock Injector sheet with a Surat port-blockade candidate and the four instant delta cards.
+- `docs/visual-audit/level6-era-timeline-390x844.png` - mobile Era & Timeline sheet: scrubber, diagnostics, branch/long-game/dispatch actions and the era event list.
+- Flaw found and fixed during the audit: the Fiedler/Turchin diagnostic badges overflowed the mobile sheet; `.era-sheet .diag` now refuses to shrink so `flex-wrap` actually wraps them.

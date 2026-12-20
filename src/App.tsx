@@ -1,21 +1,24 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { BookOpen, Columns2, FileText, GitBranch, Globe2, Ghost as GhostIcon, Hourglass, Newspaper, NotebookPen, Radar, ScrollText, Sigma, Swords, Waypoints, Zap } from 'lucide-react';
+import { Columns2, Layers, Radar, ScrollText, Waypoints, Zap, Ghost as GhostIcon } from 'lucide-react';
 import { BranchTreePanel, type CompareStat } from './components/BranchTreePanel';
 import { ArchiveSheet, type ArchiveTab } from './components/ArchiveSheet';
-import { CommandDock } from './components/CommandDock';
+import { ArchivalRail, type RailId } from './components/ArchivalRail';
 import { DecisionPanel } from './components/DecisionPanel';
 import { DispatchModal } from './components/DispatchModal';
 import { DossierDrawer } from './components/DossierDrawer';
+import { EraSheet } from './components/EraSheet';
 import { EventDossier } from './components/EventDossier';
 import { GrandStrategy } from './components/GrandStrategy';
 import { MapWorkspace, type MapHandle, type MapOverlays, type SandboxMode } from './components/MapWorkspace';
 import { ModelsSheet } from './components/ModelsSheet';
 import { ShockPanel, type ShockPreviewRow } from './components/ShockPanel';
+import { ShockSheet } from './components/ShockSheet';
 import { SandboxToolbar } from './components/SandboxToolbar';
 import { ScenarioDrawer } from './components/ScenarioDrawer';
 import { SplitComparator } from './components/SplitComparator';
-import { TimelineScrubber } from './components/TimelineScrubber';
-import { WarRoom, type EngineStatus } from './components/WarRoom';
+import { WarRoomSheet } from './components/WarRoomSheet';
+import type { EngineStatus } from './components/WarRoom';
+import { Popover, PopoverContent, PopoverTrigger } from './components/ui/popover';
 import { SCENARIOS, SCENARIO_BY_ID } from './data/scenarios';
 import type {
   Corridor,
@@ -127,10 +130,8 @@ export default function App() {
   const [playing, setPlaying] = useState(false);
   const [speed, setSpeed] = useState(1);
   const [openDecision, setOpenDecision] = useState<Decision | null>(null);
-  const [panel, setPanel] = useState<'scenarios' | 'branches' | 'warroom' | 'models' | 'archive' | 'strategy' | null>(null);
-  const [archiveTab, setArchiveTab] = useState<ArchiveTab>('files');
-  const [dockCollapsed, setDockCollapsed] = useState(false);
-  const [studioOpen, setStudioOpen] = useState(false);
+  const [panel, setPanel] = useState<'scenarios' | 'branches' | 'warroom' | 'models' | 'archive' | 'strategy' | 'era' | 'shocks' | null>(null);
+  const [archiveTab, setArchiveTab] = useState<ArchiveTab>('sources');
   const [customScenarios, setCustomScenarios] = useState<Scenario[]>(boot.customScenarios);
   const [notes, setNotes] = useState<ChronicleNote[]>(() => noteStore.load() ?? []);
   const [oracleGrounding, setOracleGrounding] = useState<string[]>([]);
@@ -451,7 +452,6 @@ export default function App() {
         setDossier(null);
         setEventDossier(null);
         setDispatchOpen(false);
-        setStudioOpen(false);
         setShockTarget(null);
       }
     };
@@ -637,7 +637,6 @@ export default function App() {
   const openArchive = (tab: ArchiveTab) => {
     setArchiveTab(tab);
     setPanel('archive');
-    setStudioOpen(false);
   };
 
   const consultOracle = async () => {
@@ -1015,55 +1014,71 @@ export default function App() {
             <span className={`monsoon-chip monsoon-${monsoon}`}>{MONSOON_LABEL[monsoon]}</span>
           </div>
           <div className="readout-legend">
-            <span><i className="line-swatch alt" /> your routes</span>
-            <span><i className="line-swatch ghost" /> recorded ghost</span>
-            <span><i className="line-swatch river" /> river basins</span>
-            <button type="button" className={`chip tiny ${ghost ? 'active' : ''}`} onClick={() => setGhost((g) => !g)}>
-              <GhostIcon size={9} strokeWidth={1.8} aria-hidden /> Ghost {ghost ? 'on' : 'off'}
-            </button>
-            <button
-              type="button"
-              className={`chip tiny ${overlays.particles ? 'active' : ''}`}
-              aria-pressed={overlays.particles}
-              onClick={() => setOverlays((o) => ({ ...o, particles: !o.particles }))}
-            >
-              <Waypoints size={9} strokeWidth={1.8} aria-hidden /> Flow
-            </button>
-            <button
-              type="button"
-              className={`chip tiny ${overlays.epidemic ? 'active' : ''}`}
-              aria-pressed={overlays.epidemic}
-              onClick={() => setOverlays((o) => ({ ...o, epidemic: !o.epidemic }))}
-            >
-              <Zap size={9} strokeWidth={1.8} aria-hidden /> Epi
-            </button>
-            <button
-              type="button"
-              className={`chip tiny ${overlays.isochrones ? 'active' : ''}`}
-              aria-pressed={overlays.isochrones}
-              onClick={() => setOverlays((o) => ({ ...o, isochrones: !o.isochrones }))}
-            >
-              <Radar size={9} strokeWidth={1.8} aria-hidden /> Iso
-            </button>
-            <button
-              type="button"
-              className={`chip tiny ${shockMode ? 'active' : ''}`}
-              aria-pressed={shockMode}
-              onClick={() => setShockMode((s) => !s)}
-            >
-              <Zap size={9} strokeWidth={1.8} aria-hidden /> Shock {shockMode ? 'on' : 'off'}
-            </button>
-            <button
-              type="button"
-              className={`chip tiny ${splitOpen ? 'active' : ''}`}
-              aria-pressed={splitOpen}
-              onClick={() => setSplitOpen((s) => !s)}
-            >
-              <Columns2 size={9} strokeWidth={1.8} aria-hidden /> Split A/B
-            </button>
-            <button type="button" className="chip tiny" onClick={exportBroadsheet}>
-              <ScrollText size={9} strokeWidth={1.8} aria-hidden /> Broadsheet
-            </button>
+            <Popover>
+              <PopoverTrigger asChild>
+                <button type="button" className="chip tiny">
+                  <Layers size={9} strokeWidth={1.8} aria-hidden /> Layers
+                </button>
+              </PopoverTrigger>
+              <PopoverContent className="layers-popover" align="start">
+                <p className="kicker">Map layers</p>
+                <div className="layers-grid">
+                  <button type="button" className={`chip tiny ${ghost ? 'active' : ''}`} onClick={() => setGhost((g) => !g)}>
+                    <GhostIcon size={9} strokeWidth={1.8} aria-hidden /> Ghost {ghost ? 'on' : 'off'}
+                  </button>
+                  <button
+                    type="button"
+                    className={`chip tiny ${overlays.particles ? 'active' : ''}`}
+                    aria-pressed={overlays.particles}
+                    onClick={() => setOverlays((o) => ({ ...o, particles: !o.particles }))}
+                  >
+                    <Waypoints size={9} strokeWidth={1.8} aria-hidden /> Flow
+                  </button>
+                  <button
+                    type="button"
+                    className={`chip tiny ${overlays.epidemic ? 'active' : ''}`}
+                    aria-pressed={overlays.epidemic}
+                    onClick={() => setOverlays((o) => ({ ...o, epidemic: !o.epidemic }))}
+                  >
+                    <Zap size={9} strokeWidth={1.8} aria-hidden /> Epi
+                  </button>
+                  <button
+                    type="button"
+                    className={`chip tiny ${overlays.isochrones ? 'active' : ''}`}
+                    aria-pressed={overlays.isochrones}
+                    onClick={() => setOverlays((o) => ({ ...o, isochrones: !o.isochrones }))}
+                  >
+                    <Radar size={9} strokeWidth={1.8} aria-hidden /> Iso
+                  </button>
+                  <button
+                    type="button"
+                    className={`chip tiny ${shockMode ? 'active' : ''}`}
+                    aria-pressed={shockMode}
+                    onClick={() => setShockMode((s) => !s)}
+                  >
+                    <Zap size={9} strokeWidth={1.8} aria-hidden /> Shock {shockMode ? 'on' : 'off'}
+                  </button>
+                </div>
+                <div className="layers-legend">
+                  <span><i className="line-swatch alt" /> your routes</span>
+                  <span><i className="line-swatch ghost" /> recorded ghost</span>
+                  <span><i className="line-swatch river" /> river basins</span>
+                </div>
+                <div className="layers-actions">
+                  <button
+                    type="button"
+                    className={`chip tiny ${splitOpen ? 'active' : ''}`}
+                    aria-pressed={splitOpen}
+                    onClick={() => setSplitOpen((s) => !s)}
+                  >
+                    <Columns2 size={9} strokeWidth={1.8} aria-hidden /> Split A/B
+                  </button>
+                  <button type="button" className="chip tiny" onClick={exportBroadsheet}>
+                    <ScrollText size={9} strokeWidth={1.8} aria-hidden /> Broadsheet
+                  </button>
+                </div>
+              </PopoverContent>
+            </Popover>
           </div>
         </section>
 
@@ -1086,51 +1101,37 @@ export default function App() {
           />
         )}
 
-        <TimelineScrubber
-          scenario={scenario}
-          year={year}
-          playing={playing}
-          speed={speed}
-          choices={path}
-          diagnostics={diagnostics}
-          onYear={setYear}
-          onTogglePlay={() => setPlaying((p) => !p)}
-          onSpeed={setSpeed}
-          onEvent={onEvent}
-          onDecision={(id) => {
-            const decision = scenario.decisions.find((d) => d.id === id);
-            if (decision) openDecisionFor(decision);
+        <ArchivalRail
+          active={
+            panel === 'era'
+              ? 'era'
+              : panel === 'models'
+                ? 'models'
+                : panel === 'shocks'
+                  ? 'shocks'
+                  : panel === 'warroom'
+                    ? 'war'
+                    : panel === 'archive'
+                      ? 'sources'
+                      : null
+          }
+          onOpen={(id: RailId) => {
+            if (id === 'era') setPanel('era');
+            else if (id === 'models') setPanel('models');
+            else if (id === 'shocks') setPanel('shocks');
+            else if (id === 'war') setPanel('warroom');
+            else openArchive('sources');
           }}
-        />
-
-        <CommandDock
-          collapsed={dockCollapsed}
-          onCollapsed={setDockCollapsed}
-          hidden={panel !== null || dispatchOpen || openDecision !== null || Boolean(dossier) || Boolean(eventDossier) || Boolean(shockTarget)}
+          onLibrary={() => setPanel('scenarios')}
+          onShare={onShare}
           sound={sound}
           onSound={() => {
             const next = !sound;
             setSound(next);
             if (next) playChime('open');
           }}
-          onShare={onShare}
           modelCount={ALL_MODELS.length}
-          studioOpen={studioOpen}
-          onStudioOpen={setStudioOpen}
-          items={[
-            { id: 'library', label: 'Library', icon: BookOpen, active: panel === 'scenarios', onClick: () => setPanel('scenarios') },
-            { id: 'branches', label: 'Branches', icon: GitBranch, active: panel === 'branches', onClick: () => setPanel('branches') },
-            { id: 'warroom', label: 'War Room', icon: Swords, active: panel === 'warroom', onClick: () => setPanel('warroom') },
-            { id: 'strategy', label: 'Long Game', icon: Hourglass, active: panel === 'strategy', onClick: () => setPanel('strategy') },
-            { id: 'models', label: 'Models', icon: Sigma, active: panel === 'models', badge: String(ALL_MODELS.length), onClick: () => setPanel('models') },
-            { id: 'dispatch', label: 'Dispatch', icon: Newspaper, onClick: openDispatch },
-          ]}
-          studioItems={[
-            { id: 'files', label: 'File Analyzer', icon: FileText, onSelect: () => openArchive('files') },
-            { id: 'notes', label: 'Chronicle Notes', icon: NotebookPen, onSelect: () => openArchive('notes') },
-            { id: 'topics', label: 'Custom Topic Studio', icon: Globe2, onSelect: () => openArchive('topics') },
-            { id: 'sources', label: 'Source Archive', icon: ScrollText, onSelect: () => openArchive('sources') },
-          ]}
+          shockCount={shocks.length}
         />
 
         <p className="attribution">
@@ -1161,7 +1162,8 @@ export default function App() {
         )}
 
         {panel === 'warroom' && (
-          <WarRoom
+          <WarRoomSheet
+            open
             scenario={scenario}
             sim={sim}
             ghostSim={ghostSim}
@@ -1187,6 +1189,61 @@ export default function App() {
             onResetDiplo={() => setDiploFixed({})}
             onExportJson={exportJson}
             onExportMarkdown={exportMarkdown}
+            onDispatch={() => {
+              setPanel(null);
+              openDispatch();
+            }}
+            onClose={() => setPanel(null)}
+          />
+        )}
+
+        {panel === 'era' && (
+          <EraSheet
+            open
+            scenario={scenario}
+            year={year}
+            playing={playing}
+            speed={speed}
+            choices={path}
+            diagnostics={diagnostics}
+            onYear={setYear}
+            onTogglePlay={() => setPlaying((p) => !p)}
+            onSpeed={setSpeed}
+            onEvent={onEvent}
+            onDecision={(id) => {
+              const decision = scenario.decisions.find((d) => d.id === id);
+              if (decision) openDecisionFor(decision);
+            }}
+            onBranches={() => setPanel('branches')}
+            onStrategy={() => setPanel('strategy')}
+            onDispatch={() => {
+              setPanel(null);
+              openDispatch();
+            }}
+            onClose={() => setPanel(null)}
+          />
+        )}
+
+        {panel === 'shocks' && (
+          <ShockSheet
+            open
+            scenario={policyScenario}
+            year={year}
+            path={path}
+            monsoon={monsoon}
+            dams={dams}
+            gauge={gauge}
+            active={shocks}
+            onInject={(shock) =>
+              setShocks((current) => (current.some((s) => s.id === shock.id) ? current : [...current, shock]))
+            }
+            onRemove={(id) => setShocks((current) => current.filter((s) => s.id !== id))}
+            onClear={() => setShocks([])}
+            onPickOnMap={() => {
+              setPanel(null);
+              setShockMode(true);
+              setToast('Click a city or corridor on the map to inject a shock.');
+            }}
             onClose={() => setPanel(null)}
           />
         )}

@@ -52,7 +52,9 @@ interface WarRoomProps {
   onResetDiplo: () => void;
   onExportJson: () => void;
   onExportMarkdown: () => void;
+  onDispatch?: () => void;
   onClose: () => void;
+  embedded?: boolean;
 }
 
 type Tab = 'diff' | 'hydro' | 'diplomacy' | 'models' | 'cipher';
@@ -74,6 +76,7 @@ interface MetricRow {
 export function WarRoom(props: WarRoomProps) {
   const [tab, setTab] = useState<Tab>('diff');
   const { sim, ghostSim, scenario } = props;
+  const Root = props.embedded ? 'div' : 'aside';
   const base = ghostSim?.metrics ?? sim.metrics;
   const rows: MetricRow[] = [
     { label: 'GDP index', alt: sim.metrics.gdpIndex, base: base.gdpIndex, format: fmtInt, modelId: 'solow' },
@@ -93,16 +96,18 @@ export function WarRoom(props: WarRoomProps) {
   );
 
   return (
-    <aside className="drawer war-room dark-panel" aria-label="War room">
-      <div className="drawer-head">
-        <div>
-          <p className="kicker">The War Room Â· {props.year}</p>
-          <h2>Reality Diff & Engines</h2>
+    <Root className={props.embedded ? 'war-room-body war-room' : 'drawer war-room dark-panel'} aria-label="War room">
+      {!props.embedded && (
+        <div className="drawer-head">
+          <div>
+            <p className="kicker">The War Room Â· {props.year}</p>
+            <h2>Reality Diff & Engines</h2>
+          </div>
+          <button type="button" className="icon-button" onClick={props.onClose} aria-label="Close war room">
+            <X size={13} strokeWidth={1.8} aria-hidden />
+          </button>
         </div>
-        <button type="button" className="icon-button" onClick={props.onClose} aria-label="Close war room">
-          <X size={13} strokeWidth={1.8} aria-hidden />
-        </button>
-      </div>
+      )}
       <div className="engine-chips" aria-label="Engine status">
         {engineChip('Ticks & Routing', 'Go', props.engines.econ === 'go', Activity)}
         {engineChip('Hydrology', 'Go', props.engines.hydro === 'go', Waves)}
@@ -361,7 +366,12 @@ export function WarRoom(props: WarRoomProps) {
         <button type="button" className="secondary-button" onClick={props.onExportMarkdown}>
           Export Chronicle Report (.md)
         </button>
+        {props.onDispatch && (
+          <button type="button" className="secondary-button" onClick={props.onDispatch}>
+            Open Dispatch & Oracle
+          </button>
+        )}
       </footer>
-    </aside>
+    </Root>
   );
 }
