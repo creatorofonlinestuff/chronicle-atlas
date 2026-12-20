@@ -93,7 +93,7 @@ The front end always computes local results first, then upgrades to a deployed e
 | `/api/go/hydro-rail-flow` | POST | Go | Solve max flow for a basin–canal–rail network |
 | `/api/py/counterfactual` | POST | Python | Elasticity, urbanisation curve, causal chain |
 | `/api/py/diplomacy_solver` | POST | Python | Payoff utilities, best-response equilibrium, blocs |
-| `/api/go/level4-engine` | POST | Go | Ten spatial-network models over a hub/corridor payload |
+| `/api/go/level4-models` | POST | Go | Ten spatial-network models over a hub/corridor payload |
 | `/api/py/level4_models` | POST | Python | Ten cliodynamics, climate, demographic and information models |
 | `/api/dispatch` | POST | Node/TS | Optional AI newspaper/cable rewrite, archive fallback |
 

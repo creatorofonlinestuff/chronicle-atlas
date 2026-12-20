@@ -80,7 +80,7 @@ Updated test tallies: Vitest 102, pytest 27, Go 22, Rust 9 (Rust requires a tool
 ## Level 4 additions
 
 - **34 models total**: 14 in `src/sim/models.ts`, 10 Group A in `src/sim/modelsSpatial.ts`, 10 Group B in `src/sim/modelsCliodynamics.ts`. `src/sim/modelIndex.ts` composes `ALL_MODELS` and `MODEL_BY_ID_ALL`; the UI must use that index, never a partial registry.
-- **Go mirror** of Group A lives in `api/go/level4-models.go` (Vercel handler `Level4Engine`, route `/api/go/level4-engine`); **Python mirror** of Group B lives in `api/py/level4_models.py` (route `/api/py/level4_models`). When changing a formula, update the TS model, the mirror and the matching test together.
+- **Go mirror** of Group A lives in `api/go/level4-models.go` (Vercel handler `Level4Engine`, route `/api/go/level4-models`); **Python mirror** of Group B lives in `api/py/level4_models.py` (route `/api/py/level4_models`). When changing a formula, update the TS model, the mirror and the matching test together.
 - **Custom worlds** are `Scenario` objects with ids beginning `custom-`, synthesised by `src/lib/topicStudio.ts` and persisted inside `SessionSnapshot.customScenarios`. `parseCustomScenario` in `src/lib/session.ts` must validate them field by field before use.
 - **Notes** use a separate `ResilientStore` (`chronicle-atlas:notes`, see `src/lib/notes.ts`). Claim checks are advisory, never authoritative.
 - **File Analyzer** (`src/lib/fileAnalyzer.ts`) extracts PDF/text/CSV/GeoJSON deterministically; never upload user files anywhere.
