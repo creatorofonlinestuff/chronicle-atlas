@@ -130,7 +130,8 @@ async function askOpenRouter(key: string, prompt: string): Promise<string | null
       body: JSON.stringify({
         model,
         temperature: 0.85,
-        max_tokens: 1200,
+        max_tokens: 900,
+        reasoning: { max_tokens: 200 },
         messages: [{ role: 'user', content: prompt }],
       }),
     },

@@ -4,7 +4,7 @@
   "buildCommand": "npm run build",
   "outputDirectory": "dist",
   "functions": {
-    "api/**/*.ts": { "maxDuration": 15 },
+    "api/**/*.ts": { "maxDuration": 60 },
     "api/**/*.py": { "maxDuration": 10 },
     "api/**/*.go": { "maxDuration": 10 }
   }
