@@ -13,6 +13,7 @@ export type SandboxMode = 'idle' | 'add-hub' | 'draw-corridor';
 export interface MapHandle {
   capture: () => string | null;
   camera: () => { lon: number; lat: number; zoom: number } | null;
+  jumpTo: (camera: { lon: number; lat: number; zoom: number }) => void;
 }
 
 export interface MapOverlays {
@@ -147,6 +148,9 @@ export function MapWorkspace(props: MapWorkspaceProps) {
       camera: () => {
         const center = map.getCenter();
         return { lon: center.lng, lat: center.lat, zoom: map.getZoom() };
+      },
+      jumpTo: (camera) => {
+        map.jumpTo({ center: [camera.lon, camera.lat], zoom: camera.zoom });
       },
     });
     const resize = () => map.resize();

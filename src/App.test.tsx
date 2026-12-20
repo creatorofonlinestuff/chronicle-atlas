@@ -123,4 +123,35 @@ describe('Chronicle · Atlas app shell', () => {
     expect(screen.getByText('Recorded history')).toBeInTheDocument();
     expect(screen.getByText(/Concentrate customs at imperial qila/)).toBeInTheDocument();
   });
+
+  it('opens the source archive grounded in primary material', () => {
+    render(<App />);
+    fireEvent.click(screen.getByRole('button', { name: /Studio/ }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Source Archive' }));
+    expect(screen.getByRole('heading', { name: 'Source Archive' })).toBeInTheDocument();
+    expect(screen.getByText('The road, measured in kos')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('tab', { name: 'Debates' }));
+    expect(screen.getByText('Was Mughal India a high-level equilibrium?')).toBeInTheDocument();
+  });
+
+  it('plays a grand strategy decade with a policy lever', () => {
+    render(<App />);
+    fireEvent.click(screen.getByRole('button', { name: 'Long Game' }));
+    expect(screen.getByRole('heading', { name: 'Grand Strategy Turn Engine' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Naval Escort' }));
+    fireEvent.click(screen.getByRole('button', { name: /Advance decade/ }));
+    expect(screen.getByText('Decade 2')).toBeInTheDocument();
+    expect(document.querySelector('.strategy-history')?.textContent).toContain('1550');
+  });
+
+  it('toggles the split timeline comparator', () => {
+    render(<App />);
+    fireEvent.click(screen.getByRole('button', { name: 'Split A/B' }));
+    expect(screen.getByRole('region', { name: 'Split timeline comparator' })).toBeInTheDocument();
+    expect(screen.getAllByTestId('map-workspace')).toHaveLength(2);
+    expect(screen.getByRole('slider', { name: 'Split curtain' })).toBeInTheDocument();
+    expect(screen.getByText('B − A')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Close split comparator' }));
+    expect(screen.getAllByTestId('map-workspace')).toHaveLength(1);
+  });
 });

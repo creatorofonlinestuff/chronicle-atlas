@@ -108,3 +108,12 @@ Updated test tallies: Vitest 223, pytest 57, Go 34, Rust 9 (Rust requires a tool
 
 Updated test tallies: Vitest 242, pytest 57, Go 34, Rust 9.
 
+## Level 5 additions
+
+- **Grand strategy turn engine** lives in `src/sim/strategy.ts` (`PolicyLevels`, `advanceDecade`, `sinkhorn`, `sinkhornFlow`, `lotkaVolterraStep`, `psiStep`). Policies are ephemeral overlays like shocks: `applyStrategyPolicies` returns a transformed scenario copy and is never written to `SessionSnapshot`. The panel is `src/components/GrandStrategy.tsx` (dock: Long Game).
+- **Archival grounding** is `src/data/sources.ts` - excerpts are editorial paraphrases with citations, never invented quotations - rendered by `src/components/SourceDrawer.tsx` in the Archive sheet's fourth tab (Studio > Source Archive).
+- **Split comparator** is `src/components/SplitComparator.tsx`: two `MapWorkspace` instances, the B pane clipped by `curtainClip`, with camera sync through `MapHandle.jumpTo` and deltas from `src/lib/split.ts`.
+- Strategy policies feed the main simulation through `policyScenario` in `App.tsx`; do not persist them or mutate the base scenario.
+
+Updated test tallies: Vitest 260, pytest 57, Go 34, Rust 9 (Go and Rust require toolchains).
+

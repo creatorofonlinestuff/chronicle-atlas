@@ -2,14 +2,15 @@ import type { Metrics, Scenario } from '../data/types';
 import type { DiplomacyResult } from '../sim/diplomacy';
 import type { ChronicleNote } from '../lib/notes';
 import type { GazetteerHub } from '../lib/topicStudio';
-import { FileText, Globe2, NotebookPen } from 'lucide-react';
+import { FileText, Globe2, NotebookPen, ScrollText } from 'lucide-react';
 import { FileAnalyzer } from './FileAnalyzer';
 import { NotesDrawer } from './NotesDrawer';
+import { SourceDrawer } from './SourceDrawer';
 import { TopicStudio } from './TopicStudio';
 import { Sheet, SheetContent } from './ui/sheet';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from './ui/tabs';
 
-export type ArchiveTab = 'files' | 'notes' | 'topics';
+export type ArchiveTab = 'files' | 'notes' | 'topics' | 'sources';
 
 interface ArchiveSheetProps {
   open: boolean;
@@ -52,6 +53,9 @@ export function ArchiveSheet(props: ArchiveSheetProps) {
             <TabsTrigger value="topics">
               <Globe2 size={12} strokeWidth={1.7} aria-hidden /> Topics
             </TabsTrigger>
+            <TabsTrigger value="sources">
+              <ScrollText size={12} strokeWidth={1.7} aria-hidden /> Sources
+            </TabsTrigger>
           </TabsList>
           <TabsContent value="files">
             <FileAnalyzer
@@ -83,6 +87,17 @@ export function ArchiveSheet(props: ArchiveSheetProps) {
               saved={props.saved}
               onSave={props.onSaveScenario}
               onDelete={props.onDeleteScenario}
+              onClose={props.onClose}
+            />
+          </TabsContent>
+          <TabsContent value="sources">
+            <SourceDrawer
+              embedded
+              scenario={props.scenario}
+              year={props.year}
+              branchKey={props.branchKey}
+              metrics={props.metrics}
+              recorded={props.recorded}
               onClose={props.onClose}
             />
           </TabsContent>

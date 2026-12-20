@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { BookOpen, FileText, GitBranch, Globe2, Ghost as GhostIcon, Newspaper, NotebookPen, Radar, ScrollText, Sigma, Swords, Waypoints, Zap } from 'lucide-react';
+import { BookOpen, Columns2, FileText, GitBranch, Globe2, Ghost as GhostIcon, Hourglass, Newspaper, NotebookPen, Radar, ScrollText, Sigma, Swords, Waypoints, Zap } from 'lucide-react';
 import { BranchTreePanel, type CompareStat } from './components/BranchTreePanel';
 import { ArchiveSheet, type ArchiveTab } from './components/ArchiveSheet';
 import { CommandDock } from './components/CommandDock';
@@ -7,11 +7,13 @@ import { DecisionPanel } from './components/DecisionPanel';
 import { DispatchModal } from './components/DispatchModal';
 import { DossierDrawer } from './components/DossierDrawer';
 import { EventDossier } from './components/EventDossier';
+import { GrandStrategy } from './components/GrandStrategy';
 import { MapWorkspace, type MapHandle, type MapOverlays, type SandboxMode } from './components/MapWorkspace';
 import { ModelsSheet } from './components/ModelsSheet';
 import { ShockPanel, type ShockPreviewRow } from './components/ShockPanel';
 import { SandboxToolbar } from './components/SandboxToolbar';
 import { ScenarioDrawer } from './components/ScenarioDrawer';
+import { SplitComparator } from './components/SplitComparator';
 import { TimelineScrubber } from './components/TimelineScrubber';
 import { WarRoom, type EngineStatus } from './components/WarRoom';
 import { SCENARIOS, SCENARIO_BY_ID } from './data/scenarios';
@@ -48,6 +50,13 @@ import {
 } from './sim/econ';
 import { buildHydroNetwork, solveHydro, type HydroResult } from './sim/hydro';
 import { MODEL_BY_ID_ALL, ALL_MODELS, evaluateAllModels, fmtModel } from './sim/modelIndex';
+import {
+  advanceDecade,
+  applyStrategyPolicies,
+  initialStrategy,
+  type PolicyLever,
+  type StrategyState,
+} from './sim/strategy';
 import {
   applyChoice,
   branchTree,
@@ -118,7 +127,7 @@ export default function App() {
   const [playing, setPlaying] = useState(false);
   const [speed, setSpeed] = useState(1);
   const [openDecision, setOpenDecision] = useState<Decision | null>(null);
-  const [panel, setPanel] = useState<'scenarios' | 'branches' | 'warroom' | 'models' | 'archive' | null>(null);
+  const [panel, setPanel] = useState<'scenarios' | 'branches' | 'warroom' | 'models' | 'archive' | 'strategy' | null>(null);
   const [archiveTab, setArchiveTab] = useState<ArchiveTab>('files');
   const [dockCollapsed, setDockCollapsed] = useState(false);
   const [studioOpen, setStudioOpen] = useState(false);
@@ -145,6 +154,12 @@ export default function App() {
   const [sandboxCorridors, setSandboxCorridors] = useState<Corridor[]>(boot.sandboxCorridors);
   const [pendingHub, setPendingHub] = useState<Hub | null>(null);
   const [shocks, setShocks] = useState<Shock[]>([]);
+  const [strategy, setStrategy] = useState<StrategyState>(() => {
+    const seed =
+      SCENARIO_BY_ID[boot.scenarioId] ?? boot.customScenarios.find((s) => s.id === boot.scenarioId) ?? SCENARIOS[0];
+    return initialStrategy(seed);
+  });
+  const [splitOpen, setSplitOpen] = useState(false);
   const [shockMode, setShockMode] = useState(false);
   const [shockTarget, setShockTarget] = useState<{ kind: 'hub' | 'corridor'; id: string } | null>(null);
   const [shockType, setShockType] = useState<ShockType | null>(null);
@@ -175,7 +190,11 @@ export default function App() {
     };
   }, [baseScenario, sandboxHubs, sandboxCorridors]);
 
-  const simScenario = useMemo(() => applyShocks(scenario, shocks), [scenario, shocks]);
+  const policyScenario = useMemo(
+    () => applyStrategyPolicies(scenario, strategy.policies),
+    [scenario, strategy.policies],
+  );
+  const simScenario = useMemo(() => applyShocks(policyScenario, shocks), [policyScenario, shocks]);
 
   const setYear = useCallback(
     (next: number) => {
@@ -544,6 +563,8 @@ export default function App() {
     setShockTarget(null);
     setShockType(null);
     setShockMode(false);
+    setStrategy(initialStrategy(next));
+    setSplitOpen(false);
     dismissed.current.clear();
   };
 
@@ -565,6 +586,7 @@ export default function App() {
       setYearState(fallback.startYear);
       setPath([]);
       setVisited([[]]);
+      setStrategy(initialStrategy(fallback));
     }
   };
 
@@ -935,7 +957,24 @@ export default function App() {
       </header>
 
       <main className="workspace">
-        <MapWorkspace
+        {splitOpen ? (
+          <SplitComparator
+            scenario={scenario}
+            year={year}
+            pathA={historicalPath}
+            pathB={path}
+            labelA="Recorded history"
+            labelB={path.length ? `${path.length} fork${path.length > 1 ? 's' : ''}` : 'Recorded path'}
+            monsoon={monsoon}
+            dams={dams}
+            gauge={gauge}
+            initialCamera={boot.camera}
+            onHubClick={onHubClick}
+            onDecisionClick={openDecisionFor}
+            onClose={() => setSplitOpen(false)}
+          />
+        ) : (
+          <MapWorkspace
           scenario={scenario}
           sim={sim}
           ghostSim={ghostSim}
@@ -960,7 +999,8 @@ export default function App() {
           onMapReady={(handle) => {
             mapHandle.current = handle;
           }}
-        />
+          />
+        )}
 
         <section className="atlas-readout" aria-label="Current atlas readout">
           <div className="readout-branch">
@@ -1012,6 +1052,14 @@ export default function App() {
               onClick={() => setShockMode((s) => !s)}
             >
               <Zap size={9} strokeWidth={1.8} aria-hidden /> Shock {shockMode ? 'on' : 'off'}
+            </button>
+            <button
+              type="button"
+              className={`chip tiny ${splitOpen ? 'active' : ''}`}
+              aria-pressed={splitOpen}
+              onClick={() => setSplitOpen((s) => !s)}
+            >
+              <Columns2 size={9} strokeWidth={1.8} aria-hidden /> Split A/B
             </button>
             <button type="button" className="chip tiny" onClick={exportBroadsheet}>
               <ScrollText size={9} strokeWidth={1.8} aria-hidden /> Broadsheet
@@ -1073,6 +1121,7 @@ export default function App() {
             { id: 'library', label: 'Library', icon: BookOpen, active: panel === 'scenarios', onClick: () => setPanel('scenarios') },
             { id: 'branches', label: 'Branches', icon: GitBranch, active: panel === 'branches', onClick: () => setPanel('branches') },
             { id: 'warroom', label: 'War Room', icon: Swords, active: panel === 'warroom', onClick: () => setPanel('warroom') },
+            { id: 'strategy', label: 'Long Game', icon: Hourglass, active: panel === 'strategy', onClick: () => setPanel('strategy') },
             { id: 'models', label: 'Models', icon: Sigma, active: panel === 'models', badge: String(ALL_MODELS.length), onClick: () => setPanel('models') },
             { id: 'dispatch', label: 'Dispatch', icon: Newspaper, onClick: openDispatch },
           ]}
@@ -1080,6 +1129,7 @@ export default function App() {
             { id: 'files', label: 'File Analyzer', icon: FileText, onSelect: () => openArchive('files') },
             { id: 'notes', label: 'Chronicle Notes', icon: NotebookPen, onSelect: () => openArchive('notes') },
             { id: 'topics', label: 'Custom Topic Studio', icon: Globe2, onSelect: () => openArchive('topics') },
+            { id: 'sources', label: 'Source Archive', icon: ScrollText, onSelect: () => openArchive('sources') },
           ]}
         />
 
@@ -1137,6 +1187,18 @@ export default function App() {
             onResetDiplo={() => setDiploFixed({})}
             onExportJson={exportJson}
             onExportMarkdown={exportMarkdown}
+            onClose={() => setPanel(null)}
+          />
+        )}
+
+        {panel === 'strategy' && (
+          <GrandStrategy
+            scenario={scenario}
+            state={strategy}
+            onAdvance={(policy: PolicyLever | null) =>
+              setStrategy((current) => advanceDecade(current, policy, scenario))
+            }
+            onReset={() => setStrategy(initialStrategy(scenario))}
             onClose={() => setPanel(null)}
           />
         )}
