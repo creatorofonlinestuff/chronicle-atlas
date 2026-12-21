@@ -83,3 +83,71 @@ def test_fisher_step_bounds_and_front_growth():
 def test_fisher_empty_map_stays_empty():
     empty = cf.fisher_kpp_step([0.0] * 12, 1.0, 0.1, 0.2, 0.5)
     assert all(v == 0.0 for v in empty)
+
+
+def test_transport_parity_fixture():
+    # Same fixture as src/sim/supplyTransport.test.ts.
+    res = cf.sinkhorn_transport([1, 1], [1, 1], [[0, 2], [2, 0]], epsilon=0.4, tolerance=1e-12)
+    assert abs(res["plan"][0][0] - 0.9933071490757152) < 1e-12
+    assert abs(res["plan"][0][1] - 0.0066928509242848554) < 1e-12
+
+
+def test_transport_marginals_and_unmet():
+    supply = [8, 5, 3, 6]
+    demand = [4, 7, 2, 5, 4]
+    cost = [[((i * 7 + j * 3) % 11) + 0.5 for j in range(5)] for i in range(4)]
+    res = cf.sinkhorn_transport(supply, demand, cost, epsilon=0.6, tolerance=1e-11)
+    for i, value in enumerate(supply):
+        assert abs(res["rowSums"][i] + res["surplus"][i] - value) < 1e-6
+    for j, value in enumerate(demand):
+        assert abs(res["colSums"][j] + res["unmet"][j] - value) < 1e-6
+    assert res["rowError"] < 1e-6
+    assert res["colError"] < 1e-6
+
+
+def test_transport_short_depots_leave_unmet_demand():
+    res = cf.sinkhorn_transport([1], [3], [[1]], epsilon=0.2)
+    assert abs(res["plan"][0][0] - 1.0) < 1e-6
+    assert abs(res["unmet"][0] - 2.0) < 1e-6
+    assert abs(res["surplus"][0]) < 1e-9
+
+
+def test_transport_rejects_invalid_problems():
+    import pytest
+
+    with pytest.raises(ValueError):
+        cf.sinkhorn_transport([], [], [])
+    with pytest.raises(ValueError):
+        cf.sinkhorn_transport([1], [1, 1], [[1]])
+    with pytest.raises(ValueError):
+        cf.sinkhorn_transport([-1], [1], [[1]])
+
+
+def test_transport_is_transpose_symmetric():
+    supply = [2, 3, 1]
+    demand = [1, 2, 3]
+    cost = [[1, 4, 2], [3, 1, 5], [2, 2, 1]]
+    a = cf.sinkhorn_transport(supply, demand, cost, epsilon=0.8, tolerance=1e-12)
+    b = cf.sinkhorn_transport(demand, supply, [[cost[i][j] for i in range(3)] for j in range(3)], epsilon=0.8, tolerance=1e-12)
+    for i in range(3):
+        for j in range(3):
+            assert abs(a["plan"][i][j] - b["plan"][j][i]) < 1e-7
+
+
+def test_transport_entropy_falls_with_epsilon():
+    cost = [[0, 2], [2, 0]]
+    diffuse = cf.sinkhorn_transport([1, 1], [1, 1], cost, epsilon=8)
+    sharp = cf.sinkhorn_transport([1, 1], [1, 1], cost, epsilon=0.2)
+    assert diffuse["entropy"] > sharp["entropy"]
+    assert diffuse["plan"][0][0] < sharp["plan"][0][0]
+    assert abs(sharp["objective"] - (sharp["transportCost"] - sharp["epsilon"] * sharp["entropy"])) < 1e-9
+
+
+def test_transport_relaxation_reduces_iterations():
+    supply = [8, 5, 3, 6]
+    demand = [4, 7, 2, 5, 4]
+    cost = [[((i * 7 + j * 3) % 11) + 0.5 for j in range(5)] for i in range(4)]
+    plain = cf.sinkhorn_transport(supply, demand, cost, epsilon=0.6, tolerance=1e-9)
+    fast = cf.sinkhorn_transport(supply, demand, cost, epsilon=0.6, tolerance=1e-9, relaxation=1.6)
+    assert fast["iterations"] <= plain["iterations"]
+    assert fast["rowError"] < 1e-6

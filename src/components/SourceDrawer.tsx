@@ -1,10 +1,11 @@
 import { useMemo, useState } from 'react';
-import { BookOpen, Scale, ScrollText, Search, X } from 'lucide-react';
+import { BookOpen, Radar, Scale, ScrollText, Search, X } from 'lucide-react';
 import type { Metrics, Scenario } from '../data/types';
 import {
   SOURCE_KIND_LABEL,
   SOURCE_KINDS,
   sourcesForScenario,
+  type ArchivalSource,
   type SourceKind,
 } from '../data/sources';
 import { SEMANTIC_MODEL, buildSemanticIndex } from '../lib/semanticIndex';
@@ -19,6 +20,7 @@ interface SourceDrawerProps {
   metrics: Metrics;
   recorded?: Metrics;
   onClose: () => void;
+  onFuseIntel?: (source: ArchivalSource) => void;
   embedded?: boolean;
 }
 
@@ -176,6 +178,15 @@ export function SourceDrawer(props: SourceDrawerProps) {
                       </div>
                     ))}
                   </div>
+                )}
+                {props.onFuseIntel && (
+                  <button
+                    type="button"
+                    className="chip tiny source-fuse"
+                    onClick={() => props.onFuseIntel?.(source)}
+                  >
+                    <Radar size={9} strokeWidth={1.9} aria-hidden /> Fuse intel
+                  </button>
                 )}
               </article>
             );

@@ -12,10 +12,10 @@ Chronicle · Atlas - a zero-login, local-first counterfactual cartography studio
 npm install
 npm run dev        # Vite dev server
 npm run typecheck  # tsc --noEmit
-npm test           # Vitest (348 tests)
+npm test           # Vitest (398 tests)
 npm run build      # typecheck + vite build + copy MapLibre worker
 npm run preview    # serve dist at http://localhost:4173
-npm run test:py    # python -m pytest tests/python -q (60 tests)
+npm run test:py    # python -m pytest tests/python -q (67 tests)
 npm run test:go    # go test ./go-tests/... (34 tests; needs Go)
 npm run test:rust  # cargo test --manifest-path rust-timeline/Cargo.toml (9 tests; needs Rust)
 ```
@@ -28,7 +28,7 @@ Always run `npm run typecheck` and `npm test` before claiming a front-end change
 - `POST /api/go/sim-engine` - trade ticks/routing (`api/go/sim-engine.go`, handler `SimEngine`).
 - `POST /api/go/hydro-rail-flow` - Dinic max flow (`api/go/hydro-rail-flow.go`, handler `HydroRailFlow`).
 - `POST /api/go/level4-models` - Group A spatial models (`api/go/level4-models.go`, handler `Level4Engine`).
-- `POST /api/py/counterfactual` - elasticity/causal chain (`api/py/counterfactual.py`, class `handler`).
+- `POST /api/py/counterfactual` - elasticity/causal chain + Sinkhorn supply transport (`api/py/counterfactual.py`, class `handler`).
 - `POST /api/py/diplomacy_solver` - Nash/QRE solver (`api/py/diplomacy_solver.py`, class `handler`).
 - `POST /api/py/level4_models` - Group B cliodynamics models (`api/py/level4_models.py`, class `handler`).
 - `POST /api/dispatch` - optional AI dispatch oracle with archive fallback (`api/dispatch.ts`).
@@ -75,7 +75,7 @@ Verify locally first with `npm run build; npm run preview` (http://localhost:417
 
 ## Current test tallies
 
-Vitest 348, pytest 60, Go 34, Rust 9. Go and Rust need toolchains that are not installed here, so Vitest and pytest are the locally verifiable gates.
+Vitest 398, pytest 67, Go 34, Rust 9. Go and Rust need toolchains that are not installed here, so Vitest and pytest are the locally verifiable gates.
 
 ## Level 7 additions
 
@@ -86,3 +86,10 @@ Vitest 348, pytest 60, Go 34, Rust 9. Go and Rust need toolchains that are not i
 - **Semantic archive index** (`src/lib/semanticIndex.ts`) - 64-bit SimHash (BigInt) prefilter plus product-quantised hashed embeddings with ADC lookup; `SourceDrawer` cross-references folios fully offline.
 - **Campaign persistence** (`src/lib/sync/campaignStore.ts` + `strategyCampaign.ts`) - LWW-register delta CRDT with validated envelopes, an IndexedDB backend and localStorage/memory fallbacks. The app restores the Long Game synchronously and mirrors it durably; `parseStoredStrategy` validates every field.
 - **UI** - Grand Strategy gained Attrition/Commander/Timeline tabs (Lanchester curves and supply gauges, QRE/MCTS counsel, Merkle what-if forks); SplitComparator shows the A/B Merkle diff; new primitives `ui/card.tsx`, `ui/scroll-area.tsx` and `ui/resizable.tsx` follow the shadcn pattern without adding Tailwind or new dependencies.
+
+## Level 8 additions
+
+- **Sinkhorn supply transport** (`src/sim/supplyTransport.ts`) - entropic optimal transport with a dummy unmet/surplus row and column, optional over-relaxation, bottleneck alerts and corridor-routed flows (`supplyReport`). Mirrored in `api/py/counterfactual.py` as `sinkhorn_transport` (optional `transport` field on the existing route); the shared fixture pins both engines to the same plan.
+- **Kalman reconnaissance** (`src/sim/reconKalman.ts`) - 4D constant-velocity filter with Joseph-form updates, chi-square confidence ellipses, Mahalanobis gating and Bayesian decoy posteriors. Recon actions (`applyReconAction`) and archival folios (`fuseArchivalSource`) feed the same session.
+- **Scenario packs** (`src/sim/scenarioCodec.ts`) - Elias-Fano coded hub indices, varint fields and a binary Merkle-DAG root; packs are canonicalised and capped at 3 KB. `ScenarioBuilder` edits forces, depots and victory conditions and exports/imports share codes.
+- **Map and panel wiring** - `MapWorkspace` draws OT supply flow lines, the recon confidence ellipse and sandbox depot markers; the Layers popover toggles Supply/Recon. `GrandStrategy` gained a Logistics tab (transport table, alerts, recon actions, sandbox entry), `SourceDrawer` can fuse a folio into the recon estimate, and `ArchiveSheet` forwards that callback.

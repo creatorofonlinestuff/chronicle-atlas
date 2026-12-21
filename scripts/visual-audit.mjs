@@ -88,6 +88,7 @@ await audit('desktop-1440x900', desktop, [
       await page.getByRole('tab', { name: 'Sources' }).click();
       await page.getByRole('searchbox', { name: 'Search the source archive' }).fill('Mughal road sarais caravans');
       await page.locator('.source-search-note').waitFor();
+      await page.getByRole('button', { name: 'Fuse intel' }).first().click();
     },
   },
   { name: 'archive-closed', run: closeSheet },
@@ -121,8 +122,37 @@ await audit('desktop-1440x900', desktop, [
     },
   },
   {
-    name: 'grand-strategy-closed',
-    run: async (page) => page.getByRole('button', { name: 'Close grand strategy' }).click(),
+    name: 'grand-strategy-logistics',
+    run: async (page) => {
+      await page.getByRole('tab', { name: 'Logistics' }).click();
+      await page.getByRole('button', { name: 'Signal intercept' }).click();
+    },
+  },
+  {
+    name: 'campaign-builder',
+    run: async (page) => {
+      await page.getByRole('button', { name: /Open campaign sandbox/ }).click();
+      await page.getByRole('heading', { name: 'Scenario Pack Builder' }).waitFor();
+    },
+  },
+  {
+    name: 'campaign-builder-edited',
+    run: async (page) => {
+      await page.getByRole('spinbutton', { name: /Attacker force at/ }).first().fill('99');
+    },
+  },
+  {
+    name: 'campaign-builder-closed',
+    run: async (page) => page.getByRole('button', { name: 'Close campaign sandbox' }).click(),
+  },
+  {
+    name: 'theater-overlays',
+    run: async (page) => {
+      await page.getByRole('button', { name: 'Layers' }).click();
+      await page.getByRole('button', { name: 'Recon' }).click();
+      await page.getByRole('button', { name: 'Recon' }).click();
+      await page.keyboard.press('Escape');
+    },
   },
   {
     name: 'split-merkle',
@@ -178,6 +208,13 @@ await audit('mobile-390x844', mobile, [
       await page.getByRole('button', { name: 'Era & Timeline' }).click();
       await page.getByRole('button', { name: 'Long game' }).click();
       await page.getByRole('heading', { name: 'Grand Strategy Turn Engine' }).waitFor();
+    },
+  },
+  {
+    name: 'grand-strategy-logistics',
+    run: async (page) => {
+      await page.getByRole('tab', { name: 'Logistics' }).click();
+      await page.getByRole('button', { name: 'Coastal patrol' }).click();
     },
   },
   {

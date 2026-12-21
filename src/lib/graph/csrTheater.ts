@@ -60,7 +60,7 @@ export class BitVector {
     const size = bits.length;
     const words = new Uint32Array(Math.max(1, Math.ceil(size / 32)));
     for (let i = 0; i < size; i++) if (bits[i]) words[i >>> 5] |= 1 << (i & 31);
-    return BitVector.fromWords(size, words);
+    return BitVector.fromPackedWords(size, words);
   }
 
   static fromPositions(size: number, positions: Iterable<number>): BitVector {
@@ -69,14 +69,15 @@ export class BitVector {
       if (position < 0 || position >= size) throw new Error(`bit ${position} outside [0, ${size})`);
       words[position >>> 5] |= 1 << (position & 31);
     }
-    return BitVector.fromWords(size, words);
+    return BitVector.fromPackedWords(size, words);
   }
 
   static empty(size: number): BitVector {
-    return BitVector.fromWords(size, new Uint32Array(Math.max(1, Math.ceil(size / 32))));
+    return BitVector.fromPackedWords(size, new Uint32Array(Math.max(1, Math.ceil(size / 32))));
   }
 
-  private static fromWords(size: number, words: Uint32Array): BitVector {
+  /** Build from already-packed little-endian words (tail bits are masked). */
+  static fromPackedWords(size: number, words: Uint32Array): BitVector {
     if (size < 0) throw new Error('BitVector size must be non-negative');
     const copy = new Uint32Array(words);
     const tail = size & 31;
@@ -161,24 +162,24 @@ export class BitVector {
   and(other: BitVector): BitVector {
     this.requireSameSize(other);
     const words = this.words.map((word, index) => word & other.words[index]);
-    return BitVector.fromWords(this.size, words);
+    return BitVector.fromPackedWords(this.size, words);
   }
 
   or(other: BitVector): BitVector {
     this.requireSameSize(other);
     const words = this.words.map((word, index) => word | other.words[index]);
-    return BitVector.fromWords(this.size, words);
+    return BitVector.fromPackedWords(this.size, words);
   }
 
   xor(other: BitVector): BitVector {
     this.requireSameSize(other);
     const words = this.words.map((word, index) => word ^ other.words[index]);
-    return BitVector.fromWords(this.size, words);
+    return BitVector.fromPackedWords(this.size, words);
   }
 
   not(): BitVector {
     const words = this.words.map((word) => ~word);
-    return BitVector.fromWords(this.size, words);
+    return BitVector.fromPackedWords(this.size, words);
   }
 
   toBits(): Uint8Array {

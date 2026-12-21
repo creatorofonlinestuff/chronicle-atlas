@@ -6219,3 +6219,161 @@ select:focus-visible {
   -webkit-appearance: none;
   appearance: none;
 }
+
+/* ============================================================
+   Level 8 - supply transport, Kalman recon and campaign sandbox
+   ============================================================ */
+
+.depot-marker {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  height: 14px;
+  font-size: 8px;
+  color: var(--papertrail-gold);
+  background: rgba(20, 16, 14, 0.82);
+  border: 1px solid var(--papertrail-gold);
+  border-radius: 50%;
+  pointer-events: none;
+}
+
+.strategy-supply-rows {
+  display: grid;
+  gap: 5px;
+}
+
+.strategy-supply-row {
+  display: grid;
+  grid-template-columns: 92px minmax(0, 1fr) 34px;
+  align-items: center;
+  gap: 6px;
+}
+
+.strategy-supply-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 10px;
+}
+
+.strategy-supply-row.alert-critical .meter-fill {
+  background: var(--rust);
+}
+
+.strategy-supply-row.alert-strained .meter-fill {
+  background: var(--gold);
+}
+
+.strategy-recon-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.source-fuse {
+  margin-top: 4px;
+  align-self: flex-start;
+}
+
+.scenario-builder {
+  width: min(560px, 100vw);
+}
+
+.builder-status {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin: 8px 0 10px;
+}
+
+.builder-card {
+  margin-bottom: 10px;
+}
+
+.builder-scroll {
+  max-height: 190px;
+}
+
+.builder-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto auto;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 0;
+}
+
+.builder-row .builder-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 10px;
+}
+
+.builder-field {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-family: var(--mono);
+  font-size: 8px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: rgba(250, 243, 232, 0.55);
+}
+
+.builder-field .text-input {
+  width: 64px;
+  padding: 3px 5px;
+  text-align: right;
+}
+
+.builder-field.wide {
+  display: grid;
+  gap: 4px;
+  margin-top: 6px;
+}
+
+.builder-field.wide .ui-slider {
+  width: 100%;
+}
+
+.builder-add {
+  width: 100%;
+  margin-top: 6px;
+}
+
+.builder-actions {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.builder-code {
+  width: 100%;
+  resize: vertical;
+  font-size: 9px;
+  line-height: 1.45;
+  word-break: break-all;
+}
+
+.builder-error {
+  margin: 0;
+  color: #fb9b9b;
+  font-size: 10px;
+}
+
+@media (max-width: 860px) {
+  .scenario-builder {
+    width: auto;
+  }
+
+  .builder-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .builder-row .builder-field:nth-of-type(2) {
+    grid-column: 1 / -1;
+  }
+}

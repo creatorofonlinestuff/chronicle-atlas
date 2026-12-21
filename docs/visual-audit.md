@@ -117,3 +117,13 @@ Captured with `scripts/visual-audit.mjs` (Playwright, Chromium) against the loca
 - `desktop-1440x900-10-archive-semantic-search.png` - Source Archive cross-referencing with the offline PQ + SimHash index: query "Mughal road sarais caravans", eight ranked folios and per-card PQ distance / SimHash Hamming badges.
 - `mobile-390x844-11-grand-strategy.png` - mobile Grand Strategy drawer at full width with the one-column lever grid; the command rail stays pinned to the bottom.
 - The audit script's locators were refreshed for the Level 6 command rail (the old dock names no longer exist) and now cover the commander, Merkle and semantic-search surfaces. The MapLibre worker remains a dev-only 404, so the base map is blank in dev captures; the production build copies the worker into `dist`.
+
+## 2026-12-21 - Level 8 captures: supply transport, Kalman recon and campaign sandbox
+
+Captured with `scripts/visual-audit.mjs` (Playwright, Chromium) at `1440x900` and `390x844`. This pass ran against the production preview (`npm run build` then `npm run preview`, `AUDIT_URL=http://localhost:4174/`) so the MapLibre worker and WebGL layers render; the audit closed with **AUDIT CLEAN: no console or page errors**.
+
+- `desktop-1440x900-17-grand-strategy-logistics.png` - Logistics tab: Sinkhorn supply rows per sector, routed-corridor count, sector alerts and the Kalman recon card with accepted/gated counters.
+- `desktop-1440x900-18-campaign-builder.png` / `19-campaign-builder-edited.png` - Campaign sandbox with force allocation inputs, depot rations, victory sliders and the Elias-Fano share code plus Merkle-DAG root.
+- `desktop-1440x900-21-theater-overlays.png` - the map with OT supply flow lines (gold dashes), the 95% recon confidence ellipse around the estimate and depot markers. This is the first capture in which the WebGL overlay layers are visible; earlier dev-server captures had a blank canvas because the MapLibre worker is only copied into `dist`.
+- `desktop-1440x900-22-split-merkle.png` - Split A/B comparator with the Merkle branch card.
+- `mobile-390x844-12-grand-strategy-logistics.png` - mobile Logistics tab: full-width drawer with one-column controls.

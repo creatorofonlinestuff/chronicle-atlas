@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Columns2, Layers, Radar, ScrollText, Waypoints, Zap, Ghost as GhostIcon } from 'lucide-react';
+import { Columns2, Layers, Radar, ScrollText, Truck, Waypoints, Zap, Ghost as GhostIcon } from 'lucide-react';
 import { BranchTreePanel, type CompareStat } from './components/BranchTreePanel';
 import { ArchiveSheet, type ArchiveTab } from './components/ArchiveSheet';
 import { ArchivalRail, type RailId } from './components/ArchivalRail';
@@ -14,6 +14,7 @@ import { ModelsSheet } from './components/ModelsSheet';
 import { ShockPanel, type ShockPreviewRow } from './components/ShockPanel';
 import { ShockSheet } from './components/ShockSheet';
 import { SandboxToolbar } from './components/SandboxToolbar';
+import { ScenarioBuilder } from './components/ScenarioBuilder';
 import { ScenarioDrawer } from './components/ScenarioDrawer';
 import { SplitComparator } from './components/SplitComparator';
 import { WarRoomSheet } from './components/WarRoomSheet';
@@ -39,6 +40,7 @@ import { buildBroadsheet } from './lib/broadsheet';
 import { createNote, noteStore, type ChronicleNote } from './lib/notes';
 import { defaultSession, sessionStore, type CameraState, type SessionSnapshot } from './lib/session';
 import { applyShocks, createShock, type Shock, type ShockType } from './lib/shocks';
+import type { ArchivalSource } from './data/sources';
 import {
   createStrategyCampaign,
   mirrorStrategy,
@@ -59,6 +61,17 @@ import {
 } from './sim/econ';
 import { buildHydroNetwork, solveHydro, type HydroResult } from './sim/hydro';
 import { MODEL_BY_ID_ALL, ALL_MODELS, evaluateAllModels, fmtModel } from './sim/modelIndex';
+import {
+  applyReconAction,
+  createReconSession,
+  fuseArchivalSource,
+  reconReadout,
+  reconTruth,
+  type ReconActionId,
+  type ReconSession,
+} from './sim/reconKalman';
+import { scenarioPackFromScenario, type ScenarioPack } from './sim/scenarioCodec';
+import { supplyReport } from './sim/supplyTransport';
 import {
   advanceDecade,
   applyStrategyPolicies,
@@ -136,7 +149,7 @@ export default function App() {
   const [playing, setPlaying] = useState(false);
   const [speed, setSpeed] = useState(1);
   const [openDecision, setOpenDecision] = useState<Decision | null>(null);
-  const [panel, setPanel] = useState<'scenarios' | 'branches' | 'warroom' | 'models' | 'archive' | 'strategy' | 'era' | 'shocks' | null>(null);
+  const [panel, setPanel] = useState<'scenarios' | 'branches' | 'warroom' | 'models' | 'archive' | 'strategy' | 'era' | 'shocks' | 'builder' | null>(null);
   const [archiveTab, setArchiveTab] = useState<ArchiveTab>('sources');
   const [customScenarios, setCustomScenarios] = useState<Scenario[]>(boot.customScenarios);
   const [notes, setNotes] = useState<ChronicleNote[]>(() => noteStore.load() ?? []);
@@ -166,6 +179,16 @@ export default function App() {
       SCENARIO_BY_ID[boot.scenarioId] ?? boot.customScenarios.find((s) => s.id === boot.scenarioId) ?? SCENARIOS[0];
     return restoreStrategy(seed.id) ?? initialStrategy(seed);
   });
+  const [recon, setRecon] = useState<ReconSession>(() => {
+    const seed =
+      SCENARIO_BY_ID[boot.scenarioId] ?? boot.customScenarios.find((s) => s.id === boot.scenarioId) ?? SCENARIOS[0];
+    return createReconSession(seed.center);
+  });
+  const [campaignPack, setCampaignPack] = useState<ScenarioPack>(() => {
+    const seed =
+      SCENARIO_BY_ID[boot.scenarioId] ?? boot.customScenarios.find((s) => s.id === boot.scenarioId) ?? SCENARIOS[0];
+    return scenarioPackFromScenario(seed, 1);
+  });
   const strategyCampaign = useMemo(() => createStrategyCampaign(scenarioId), [scenarioId]);
   const [splitOpen, setSplitOpen] = useState(false);
   const [shockMode, setShockMode] = useState(false);
@@ -175,6 +198,8 @@ export default function App() {
     particles: true,
     epidemic: false,
     isochrones: false,
+    supply: true,
+    recon: true,
   });
   useEffect(() => {
     // Persist the Long Game across reloads: synchronous localStorage first,
@@ -209,6 +234,27 @@ export default function App() {
     [scenario, strategy.policies],
   );
   const simScenario = useMemo(() => applyShocks(policyScenario, shocks), [policyScenario, shocks]);
+
+  const theaterSupply = useMemo(() => supplyReport(scenario), [scenario]);
+  const enemyTruth = useMemo(() => reconTruth(scenario), [scenario]);
+  const reconEllipse = useMemo(() => reconReadout(recon).ellipse, [recon]);
+
+  const runRecon = useCallback(
+    (action: ReconActionId) => {
+      setRecon((current) =>
+        applyReconAction(current, action, enemyTruth, `${scenario.id}:${current.epoch}:${action}`),
+      );
+    },
+    [enemyTruth, scenario.id],
+  );
+
+  const fuseIntel = useCallback(
+    (source: ArchivalSource) => {
+      setRecon((current) => fuseArchivalSource(current, source, scenario));
+      setToast(`Archival bearing fused: ${source.title}`);
+    },
+    [scenario],
+  );
 
   const setYear = useCallback(
     (next: number) => {
@@ -577,6 +623,8 @@ export default function App() {
     setShockType(null);
     setShockMode(false);
     setStrategy(restoreStrategy(next.id) ?? initialStrategy(next));
+    setRecon(createReconSession(next.center));
+    setCampaignPack(scenarioPackFromScenario(next, 1));
     setSplitOpen(false);
     dismissed.current.clear();
   };
@@ -600,6 +648,8 @@ export default function App() {
       setPath([]);
       setVisited([[]]);
       setStrategy(restoreStrategy(fallback.id) ?? initialStrategy(fallback));
+      setRecon(createReconSession(fallback.center));
+      setCampaignPack(scenarioPackFromScenario(fallback, 1));
     }
   };
 
@@ -998,6 +1048,9 @@ export default function App() {
           overlays={overlays}
           epidemic={epidemic}
           isochrones={isochrones}
+          supplyFlows={theaterSupply.flows}
+          reconEllipse={reconEllipse}
+          depots={campaignPack.depots}
           shockMode={shockMode}
           sandboxMode={scenario.sandbox ? sandboxMode : 'idle'}
           flyTarget={flyTarget}
@@ -1062,6 +1115,22 @@ export default function App() {
                     onClick={() => setOverlays((o) => ({ ...o, isochrones: !o.isochrones }))}
                   >
                     <Radar size={9} strokeWidth={1.8} aria-hidden /> Iso
+                  </button>
+                  <button
+                    type="button"
+                    className={`chip tiny ${overlays.supply !== false ? 'active' : ''}`}
+                    aria-pressed={overlays.supply !== false}
+                    onClick={() => setOverlays((o) => ({ ...o, supply: o.supply === false }))}
+                  >
+                    <Truck size={9} strokeWidth={1.8} aria-hidden /> Supply
+                  </button>
+                  <button
+                    type="button"
+                    className={`chip tiny ${overlays.recon !== false ? 'active' : ''}`}
+                    aria-pressed={overlays.recon !== false}
+                    onClick={() => setOverlays((o) => ({ ...o, recon: o.recon === false }))}
+                  >
+                    <Radar size={9} strokeWidth={1.8} aria-hidden /> Recon
                   </button>
                   <button
                     type="button"
@@ -1265,10 +1334,23 @@ export default function App() {
           <GrandStrategy
             scenario={scenario}
             state={strategy}
+            supply={theaterSupply}
+            recon={recon}
+            onRecon={runRecon}
+            onOpenBuilder={() => setPanel('builder')}
             onAdvance={(policy: PolicyLever | null) =>
               setStrategy((current) => advanceDecade(current, policy, scenario))
             }
             onReset={() => setStrategy(initialStrategy(scenario))}
+            onClose={() => setPanel(null)}
+          />
+        )}
+
+        {panel === 'builder' && (
+          <ScenarioBuilder
+            scenario={scenario}
+            pack={campaignPack}
+            onPack={setCampaignPack}
             onClose={() => setPanel(null)}
           />
         )}
@@ -1310,6 +1392,7 @@ export default function App() {
             recorded={ghostSim?.metrics}
             diplomacy={diplomacy}
             gazetteer={WORLD_GAZETTEER}
+            onFuseIntel={fuseIntel}
             saved={customScenarios}
             onSaveScenario={saveCustomScenario}
             onDeleteScenario={deleteCustomScenario}

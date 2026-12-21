@@ -1,4 +1,5 @@
 import type { Metrics, Scenario } from '../data/types';
+import type { ArchivalSource } from '../data/sources';
 import type { DiplomacyResult } from '../sim/diplomacy';
 import type { ChronicleNote } from '../lib/notes';
 import type { GazetteerHub } from '../lib/topicStudio';
@@ -30,6 +31,7 @@ interface ArchiveSheetProps {
   onDeleteScenario: (id: string) => void;
   onAddNote: (draft: { text: string; hubId?: string }) => void;
   onDeleteNote: (id: string) => void;
+  onFuseIntel?: (source: ArchivalSource) => void;
 }
 
 export function ArchiveSheet(props: ArchiveSheetProps) {
@@ -98,6 +100,7 @@ export function ArchiveSheet(props: ArchiveSheetProps) {
               branchKey={props.branchKey}
               metrics={props.metrics}
               recorded={props.recorded}
+              onFuseIntel={props.onFuseIntel}
               onClose={props.onClose}
             />
           </TabsContent>

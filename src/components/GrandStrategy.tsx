@@ -8,9 +8,12 @@ import {
   Handshake,
   Hourglass,
   Landmark,
+  Map as MapIcon,
+  Radar,
   RotateCcw,
   Ship,
   Swords,
+  Truck,
   Wheat,
   X,
 } from 'lucide-react';
@@ -20,6 +23,18 @@ import {
   battlefieldFromHubs,
   solveLanchester,
 } from '../sim/lanchesterPde';
+import {
+  RECON_EQUATIONS,
+  RECON_ACTIONS,
+  reconReadout,
+  type ReconActionId,
+  type ReconSession,
+} from '../sim/reconKalman';
+import {
+  SUPPLY_EQUATIONS,
+  hubLabel,
+  type SupplyReport,
+} from '../sim/supplyTransport';
 import {
   buildStrategyTimeline,
   forkWhatIf,
@@ -56,6 +71,10 @@ const LEVER_ICON: Record<PolicyLever, LucideIcon> = {
 interface GrandStrategyProps {
   scenario: Scenario;
   state: StrategyState;
+  supply: SupplyReport;
+  recon: ReconSession;
+  onRecon: (action: ReconActionId) => void;
+  onOpenBuilder: () => void;
   onAdvance: (policy: PolicyLever | null) => void;
   onReset: () => void;
   onClose: () => void;
@@ -65,7 +84,17 @@ const pct = (value: number) => `${Math.round(value * 100)}%`;
 const shortHash = (hash: string | null) => (hash ? hash.slice(0, 10) : 'genesis');
 const signed = (value: number, digits = 2) => `${value > 0 ? '+' : ''}${value.toFixed(digits)}`;
 
-export function GrandStrategy({ scenario, state, onAdvance, onReset, onClose }: GrandStrategyProps) {
+export function GrandStrategy({
+  scenario,
+  state,
+  supply,
+  recon,
+  onRecon,
+  onOpenBuilder,
+  onAdvance,
+  onReset,
+  onClose,
+}: GrandStrategyProps) {
   const [pending, setPending] = useState<PolicyLever | null>(null);
   const [lambda, setLambda] = useState(2.4);
   const [report, setReport] = useState<CommanderReport | null>(null);
@@ -131,6 +160,10 @@ export function GrandStrategy({ scenario, state, onAdvance, onReset, onClose }: 
   };
 
   const qreEntries = Object.entries(report?.qre ?? {}) as [PolicyLever | 'hold', number][];
+  const reconState = reconReadout(recon);
+  const meanCost =
+    supply.result.sectorCost.filter((value) => value > 0).reduce((sum, value) => sum + value, 0) /
+    Math.max(1, supply.result.sectorCost.filter((value) => value > 0).length);
 
   return (
     <TooltipProvider>
@@ -256,6 +289,7 @@ export function GrandStrategy({ scenario, state, onAdvance, onReset, onClose }: 
             <TabsTrigger value="attrition">Attrition</TabsTrigger>
             <TabsTrigger value="commander">Commander</TabsTrigger>
             <TabsTrigger value="timeline">Timeline</TabsTrigger>
+            <TabsTrigger value="logistics">Logistics</TabsTrigger>
           </TabsList>
 
           <TabsContent value="attrition">
@@ -451,6 +485,95 @@ export function GrandStrategy({ scenario, state, onAdvance, onReset, onClose }: 
                 </button>
               </CardContent>
             </Card>
+          </TabsContent>
+
+          <TabsContent value="logistics">
+            <Card className="strategy-card">
+              <CardHeader>
+                <CardTitle>
+                  <Truck size={12} strokeWidth={1.8} aria-hidden /> Sinkhorn supply transport
+                </CardTitle>
+                <Badge variant={supply.alerts.some((alert) => alert.severity === 'critical') ? 'neg' : supply.alerts.length > 0 ? 'gold' : 'pos'}>
+                  {supply.result.iterations} it · ε {supply.result.epsilon.toFixed(2)}
+                </Badge>
+              </CardHeader>
+              <CardContent>
+                <div className="strategy-supply-rows">
+                  {supply.sectorIds.slice(0, 6).map((id, sector) => {
+                    const delivered = supply.result.colSums[sector] ?? 0;
+                    const unmet = supply.result.unmet[sector] ?? 0;
+                    const demand = delivered + unmet;
+                    const share = demand > 0 ? delivered / demand : 1;
+                    const alert = supply.alerts.find((entry) => entry.sector === sector);
+                    return (
+                      <div key={id} className={`strategy-supply-row ${alert ? `alert-${alert.severity}` : ''}`}>
+                        <span className="strategy-supply-name">{hubLabel(scenario.hubs, id)}</span>
+                        <div className="meter thin">
+                          <div className="meter-fill gold" style={{ width: `${Math.min(100, share * 100)}%` }} />
+                        </div>
+                        <span className="num small">{pct(share)}</span>
+                      </div>
+                    );
+                  })}
+                </div>
+                <p className="muted small">
+                  {supply.flows.length} routed corridors · mean delivered cost {meanCost.toFixed(1)}
+                </p>
+                <p className="muted small">
+                  <code>{SUPPLY_EQUATIONS.sinkhorn}</code>
+                </p>
+                <div className="strategy-invariants">
+                  {supply.alerts.length === 0 ? (
+                    <Badge variant="pos">all sectors covered</Badge>
+                  ) : (
+                    supply.alerts.slice(0, 4).map((alert) => (
+                      <Tooltip key={alert.sector} label={alert.reason}>
+                        <Badge variant={alert.severity === 'critical' ? 'neg' : 'gold'}>
+                          {hubLabel(scenario.hubs, supply.sectorIds[alert.sector])} {pct(alert.satisfaction)}
+                        </Badge>
+                      </Tooltip>
+                    ))
+                  )}
+                </div>
+              </CardContent>
+            </Card>
+
+            <Card className="strategy-card">
+              <CardHeader>
+                <CardTitle>
+                  <Radar size={12} strokeWidth={1.8} aria-hidden /> Kalman reconnaissance
+                </CardTitle>
+                <Badge variant={reconState.gated > 0 ? 'gold' : 'outline'}>
+                  95% · {reconState.ellipse.semiMajor.toFixed(2)} × {reconState.ellipse.semiMinor.toFixed(2)}°
+                </Badge>
+              </CardHeader>
+              <CardContent>
+                <div className="strategy-gauge">
+                  <span className="stat-label">Estimate</span>
+                  <span className="num small">
+                    {reconState.ellipse.center[0].toFixed(2)}, {reconState.ellipse.center[1].toFixed(2)}
+                  </span>
+                  <span className="num small">{reconState.ellipse.area.toFixed(2)} deg²</span>
+                </div>
+                <div className="strategy-recon-actions">
+                  {RECON_ACTIONS.map((action) => (
+                    <Tooltip key={action.id} label={action.description}>
+                      <button type="button" className="chip tiny" onClick={() => onRecon(action.id)}>
+                        {action.label}
+                      </button>
+                    </Tooltip>
+                  ))}
+                </div>
+                <p className="muted small">
+                  {recon.accepted} accepted · {recon.gated} gated · decoy posterior {pct(reconState.decoyProbability)} ·{' '}
+                  <code>{RECON_EQUATIONS.gate}</code>
+                </p>
+              </CardContent>
+            </Card>
+
+            <button type="button" className="secondary-button" onClick={onOpenBuilder}>
+              <MapIcon size={12} strokeWidth={1.8} aria-hidden /> Open campaign sandbox
+            </button>
           </TabsContent>
         </Tabs>
 

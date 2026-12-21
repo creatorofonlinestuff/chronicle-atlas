@@ -102,6 +102,185 @@ def fisher_kpp_step(u, dx, dt, diffusion, growth, border_friction=0.0):
     return out
 
 
+def _transport_validate(supply, demand, cost):
+    if not supply or not demand:
+        raise ValueError("transport needs at least one depot and sector")
+    if len(cost) != len(supply):
+        raise ValueError("cost must have one row per depot")
+    for index, row in enumerate(cost):
+        if len(row) != len(demand):
+            raise ValueError("cost row {0} must have one entry per sector".format(index))
+        for value in row:
+            if not math.isfinite(value):
+                raise ValueError("cost entries must be finite")
+    if any((not math.isfinite(v)) or v < 0 for v in supply):
+        raise ValueError("supply must be non-negative")
+    if any((not math.isfinite(v)) or v < 0 for v in demand):
+        raise ValueError("demand must be non-negative")
+    if sum(supply) <= 0:
+        raise ValueError("supply must carry positive mass")
+    if sum(demand) <= 0:
+        raise ValueError("demand must carry positive mass")
+
+
+def _transport_relax(previous, target, omega):
+    if omega == 1.0 or target <= 0:
+        return target
+    if previous <= 0:
+        return target
+    return (previous ** (1.0 - omega)) * (target ** omega)
+
+
+def sinkhorn_transport(
+    supply,
+    demand,
+    cost,
+    epsilon=None,
+    iterations=240,
+    tolerance=1e-9,
+    unmet_penalty=None,
+    relaxation=1.0,
+):
+    """Sinkhorn-Knopp entropic optimal transport with unmet/surplus balancing.
+
+    Mirrors sinkhornTransport in src/sim/supplyTransport.ts: same extended
+    problem, convergence checks and field names, so both engines agree.
+    """
+    supply = [float(v) for v in supply]
+    demand = [float(v) for v in demand]
+    cost = [[float(v) for v in row] for row in cost]
+    _transport_validate(supply, demand, cost)
+    rows, cols = len(supply), len(demand)
+    total_supply = sum(supply)
+    total_demand = sum(demand)
+    flat_cost = [value for row in cost for value in row]
+    min_cost = min(flat_cost)
+    max_cost = max(flat_cost)
+    mean_cost = sum(flat_cost) / len(flat_cost)
+    eps = max(1e-9, float(epsilon) if epsilon is not None else max(1e-6, mean_cost * 0.25))
+    iterations = max(1, int(iterations))
+    tolerance = max(1e-12, float(tolerance))
+    penalty = max(
+        0.0,
+        float(unmet_penalty) if unmet_penalty is not None else max_cost + (max_cost - min_cost) + 1.0,
+    )
+    omega = min(1.95, max(1.0, float(relaxation)))
+
+    ext_rows, ext_cols = rows + 1, cols + 1
+    supply_ext = supply + [max(0.0, total_demand - total_supply)]
+    demand_ext = demand + [max(0.0, total_supply - total_demand)]
+
+    kernel = [0.0] * (ext_rows * ext_cols)
+    for i in range(rows):
+        for j in range(cols):
+            kernel[i * ext_cols + j] = math.exp(-min(700.0, max(0.0, (cost[i][j] - min_cost) / eps)))
+        kernel[i * ext_cols + cols] = 1.0
+    for j in range(cols):
+        kernel[rows * ext_cols + j] = math.exp(-min(700.0, max(0.0, (penalty - min_cost) / eps)))
+    kernel[rows * ext_cols + cols] = 1.0
+
+    u = [1.0] * ext_rows
+    v = [1.0] * ext_cols
+    converged = False
+    used_iterations = 0
+    row_error = float("inf")
+    col_error = float("inf")
+    check_every = 8
+
+    for iteration in range(iterations):
+        used_iterations = iteration + 1
+        for i in range(ext_rows):
+            base = i * ext_cols
+            denominator = 0.0
+            for j in range(ext_cols):
+                denominator += kernel[base + j] * v[j]
+            u[i] = _transport_relax(u[i], supply_ext[i] / denominator if denominator > 1e-300 else 0.0, omega)
+        for j in range(ext_cols):
+            denominator = 0.0
+            cursor = j
+            for i in range(ext_rows):
+                denominator += kernel[cursor] * u[i]
+                cursor += ext_cols
+            v[j] = _transport_relax(v[j], demand_ext[j] / denominator if denominator > 1e-300 else 0.0, omega)
+        if used_iterations % check_every != 0 and used_iterations != iterations:
+            continue
+        row_error = 0.0
+        for i in range(ext_rows):
+            base = i * ext_cols
+            row_sum = 0.0
+            for j in range(ext_cols):
+                row_sum += u[i] * kernel[base + j] * v[j]
+            row_error = max(row_error, abs(row_sum - supply_ext[i]))
+        if row_error <= tolerance:
+            converged = True
+            break
+
+    col_error = 0.0
+    for j in range(ext_cols):
+        col_sum = 0.0
+        cursor = j
+        for i in range(ext_rows):
+            col_sum += kernel[cursor] * u[i] * v[j]
+            cursor += ext_cols
+        col_error = max(col_error, abs(col_sum - demand_ext[j]))
+
+    plan = [[0.0] * cols for _ in range(rows)]
+    row_sums = [0.0] * rows
+    col_sums = [0.0] * cols
+    unmet = [0.0] * cols
+    surplus = [0.0] * rows
+    total_real = 0.0
+    transport_cost = 0.0
+    for i in range(rows):
+        for j in range(cols):
+            value = max(0.0, u[i] * kernel[i * ext_cols + j] * v[j])
+            plan[i][j] = value
+            row_sums[i] += value
+            col_sums[j] += value
+            total_real += value
+            transport_cost += value * cost[i][j]
+        surplus[i] = max(0.0, u[i] * kernel[i * ext_cols + cols] * v[cols])
+    for j in range(cols):
+        unmet[j] = max(0.0, u[rows] * kernel[rows * ext_cols + j] * v[j])
+
+    sector_cost = []
+    for j in range(cols):
+        if col_sums[j] <= 1e-12:
+            sector_cost.append(0.0)
+            continue
+        weighted = sum(plan[i][j] * cost[i][j] for i in range(rows))
+        sector_cost.append(weighted / col_sums[j])
+
+    entropy = 0.0
+    if total_real > 0:
+        for row in plan:
+            for value in row:
+                if value <= 1e-15:
+                    continue
+                p = value / total_real
+                entropy -= p * math.log(p)
+    objective = transport_cost - eps * entropy
+
+    return {
+        "plan": plan,
+        "rowSums": row_sums,
+        "colSums": col_sums,
+        "unmet": unmet,
+        "surplus": surplus,
+        "transportCost": transport_cost,
+        "sectorCost": sector_cost,
+        "entropy": entropy,
+        "objective": objective,
+        "epsilon": eps,
+        "iterations": used_iterations,
+        "converged": converged,
+        "rowError": row_error,
+        "colError": col_error,
+        "totalSupply": total_supply,
+        "totalDemand": total_demand,
+    }
+
+
 def _read_json(handler):
     length = int(handler.headers.get("Content-Length") or 0)
     if length > 512_000:
@@ -190,6 +369,21 @@ class handler(BaseHTTPRequestHandler):
             "frontier": round(sum(profile), 6),
             "profile": [round(v, 4) for v in profile],
         }
+        transport = data.get("transport")
+        if isinstance(transport, dict):
+            try:
+                result["transport"] = sinkhorn_transport(
+                    transport.get("supply") or [],
+                    transport.get("demand") or [],
+                    transport.get("cost") or [],
+                    epsilon=transport.get("epsilon"),
+                    iterations=transport.get("iterations") or 240,
+                    tolerance=transport.get("tolerance") or 1e-9,
+                    unmet_penalty=transport.get("unmetPenalty"),
+                    relaxation=transport.get("relaxation") or 1.0,
+                )
+            except (TypeError, ValueError) as exc:
+                result["transport"] = {"error": str(exc)}
         self._send(200, result)
 
     def log_message(self, fmt, *args):

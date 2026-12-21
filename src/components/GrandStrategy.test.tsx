@@ -1,6 +1,8 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { SCENARIOS } from '../data/scenarios';
+import { createReconSession } from '../sim/reconKalman';
+import { supplyReport } from '../sim/supplyTransport';
 import { advanceDecade, initialStrategy } from '../sim/strategy';
 import { GrandStrategy } from './GrandStrategy';
 
@@ -16,6 +18,10 @@ const renderStrategy = () =>
     <GrandStrategy
       scenario={scenario}
       state={state}
+      supply={supplyReport(scenario)}
+      recon={createReconSession(scenario.center)}
+      onRecon={vi.fn()}
+      onOpenBuilder={vi.fn()}
       onAdvance={vi.fn()}
       onReset={vi.fn()}
       onClose={vi.fn()}

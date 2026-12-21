@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import * as maplibregl from 'maplibre-gl';
 import type { Map as MLMap, Marker } from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
@@ -6,6 +6,8 @@ import type { Corridor, Decision, DecisionChoice, Hub, Scenario, SimState } from
 import { pointAlongLine } from '../lib/geo';
 import { ARCHIVAL_STYLE } from '../map/style';
 import type { IsochroneBand } from '../sim/replay';
+import { ellipsePolygon, type ConfidenceEllipse } from '../sim/reconKalman';
+import type { SupplyFlow } from '../sim/supplyTransport';
 import { bboxForHubs, voronoiGeoJSON, weightedVoronoi } from '../sim/voronoi';
 
 export type SandboxMode = 'idle' | 'add-hub' | 'draw-corridor';
@@ -20,6 +22,8 @@ export interface MapOverlays {
   particles: boolean;
   epidemic: boolean;
   isochrones: boolean;
+  supply?: boolean;
+  recon?: boolean;
 }
 
 interface MapWorkspaceProps {
@@ -34,6 +38,12 @@ interface MapWorkspaceProps {
   overlays?: MapOverlays;
   epidemic?: { hubId: string; intensity: number }[];
   isochrones?: IsochroneBand[] | null;
+  /** Optimal-transport supply volumes, routed per corridor. */
+  supplyFlows?: SupplyFlow[];
+  /** Kalman reconnaissance confidence ellipse in lon/lat. */
+  reconEllipse?: ConfidenceEllipse | null;
+  /** Supply depots from the campaign sandbox, drawn as map markers. */
+  depots?: { hubId: string; rations: number }[];
   shockMode?: boolean;
   sandboxMode?: SandboxMode;
   flyTarget?: { lon: number; lat: number; zoom?: number; key: number } | null;
@@ -69,6 +79,7 @@ export function MapWorkspace(props: MapWorkspaceProps) {
   const overlays: MapOverlays = props.overlays ?? { particles: true, epidemic: false, isochrones: false };
   const containerRef = useRef<HTMLDivElement | null>(null);
   const refs = useRef<MapRefs>({ map: null, markers: [], loaded: false });
+  const [mapReady, setMapReady] = useState(false);
   const callbacks = useRef({
     onHubClick: props.onHubClick,
     onDecisionClick: props.onDecisionClick,
@@ -115,6 +126,9 @@ export function MapWorkspace(props: MapWorkspaceProps) {
     map.on('load', () => {
       refs.current.loaded = true;
       setSources(map);
+      // Overlay effects bail out until the style is ready; this state change
+      // re-runs them once the sources and layers exist.
+      setMapReady(true);
     });
     map.on('click', (e: maplibregl.MapMouseEvent) => {
       if (callbacks.current.sandboxMode && callbacks.current.sandboxMode !== 'idle') {
@@ -287,7 +301,7 @@ export function MapWorkspace(props: MapWorkspaceProps) {
         })
       : [];
     setSourceData(map, 'epidemic-front', { type: 'FeatureCollection', features });
-  }, [scenario, props.epidemic, overlays.epidemic]);
+  }, [scenario, props.epidemic, overlays.epidemic, mapReady]);
 
   useEffect(() => {
     const map = refs.current.map;
@@ -309,7 +323,46 @@ export function MapWorkspace(props: MapWorkspaceProps) {
         )
       : [];
     setSourceData(map, 'isochrones', { type: 'FeatureCollection', features });
-  }, [props.isochrones, overlays.isochrones]);
+  }, [props.isochrones, overlays.isochrones, mapReady]);
+
+  useEffect(() => {
+    const map = refs.current.map;
+    if (!map || !refs.current.loaded) return;
+    const hubById = new Map(scenario.hubs.map((hub) => [hub.id, hub]));
+    const features =
+      overlays.supply === false
+        ? []
+        : (props.supplyFlows ?? []).flatMap((flow) => {
+            const from = hubById.get(flow.from);
+            const to = hubById.get(flow.to);
+            if (!from || !to) return [];
+            return [
+              {
+                type: 'Feature' as const,
+                properties: { volume: flow.volume, corridorId: flow.corridorId },
+                geometry: { type: 'LineString' as const, coordinates: [[from.lon, from.lat], [to.lon, to.lat]] },
+              },
+            ];
+          });
+    setSourceData(map, 'supply-flows', { type: 'FeatureCollection', features });
+  }, [scenario, props.supplyFlows, overlays.supply, mapReady]);
+
+  useEffect(() => {
+    const map = refs.current.map;
+    if (!map || !refs.current.loaded) return;
+    const ellipse = props.reconEllipse;
+    const features =
+      overlays.recon === false || !ellipse
+        ? []
+        : [
+            {
+              type: 'Feature' as const,
+              properties: { area: ellipse.area, confidence: ellipse.confidence },
+              geometry: { type: 'Polygon' as const, coordinates: [ellipsePolygon(ellipse)] },
+            },
+          ];
+    setSourceData(map, 'recon-ellipse', { type: 'FeatureCollection', features });
+  }, [props.reconEllipse, overlays.recon, mapReady]);
 
   useEffect(() => {
     const map = refs.current.map;
@@ -403,7 +456,19 @@ export function MapWorkspace(props: MapWorkspaceProps) {
         .addTo(map);
       refs.current.markers.push(marker);
     });
-  }, [scenario, year, pathChoices, props.shockMode]);
+    for (const depot of props.depots ?? []) {
+      const hub = scenario.hubs.find((item) => item.id === depot.hubId);
+      if (!hub) continue;
+      const el = document.createElement('span');
+      el.className = 'depot-marker';
+      el.title = `${hub.name} depot · ${depot.rations} rations`;
+      el.textContent = '◆';
+      const marker = new maplibregl.Marker({ element: el, anchor: 'center' })
+        .setLngLat([hub.lon, hub.lat])
+        .addTo(map);
+      refs.current.markers.push(marker);
+    }
+  }, [scenario, year, pathChoices, props.shockMode, props.depots]);
 
   useEffect(() => {
     const map = refs.current.map;
@@ -450,6 +515,8 @@ function setSources(map: MLMap): void {
   addSource('flow-particles', EMPTY_FC);
   addSource('hubs', EMPTY_FC);
   addSource('epidemic-front', EMPTY_FC);
+  addSource('supply-flows', EMPTY_FC);
+  addSource('recon-ellipse', EMPTY_FC);
 
   const addLayer = (layer: Parameters<MLMap['addLayer']>[0]) => {
     if (!map.getLayer(layer.id)) map.addLayer(layer);
@@ -592,5 +659,28 @@ function setSources(map: MLMap): void {
       'circle-stroke-opacity': 0.5,
       'circle-blur': 0.5,
     },
+  });
+  addLayer({
+    id: 'supply-flows',
+    type: 'line',
+    source: 'supply-flows',
+    paint: {
+      'line-color': '#E5A93C',
+      'line-width': ['interpolate', ['linear'], ['get', 'volume'], 0, 0.6, 50, 2.4, 200, 5],
+      'line-dasharray': [4, 2],
+      'line-opacity': 0.72,
+    },
+  });
+  addLayer({
+    id: 'recon-ellipse-fill',
+    type: 'fill',
+    source: 'recon-ellipse',
+    paint: { 'fill-color': '#3F6C7A', 'fill-opacity': 0.13 },
+  });
+  addLayer({
+    id: 'recon-ellipse-line',
+    type: 'line',
+    source: 'recon-ellipse',
+    paint: { 'line-color': '#3F6C7A', 'line-width': 1.2, 'line-dasharray': [2, 2], 'line-opacity': 0.85 },
   });
 }
