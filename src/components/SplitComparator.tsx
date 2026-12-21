@@ -1,10 +1,12 @@
 import { useMemo, useRef, useState } from 'react';
-import { GitCompare, GripVertical, X } from 'lucide-react';
+import { GitBranch, GitCompare, GripVertical, X } from 'lucide-react';
 import type { Decision, DecisionChoice, Gauge, Hub, Scenario } from '../data/types';
 import { clampCurtain, curtainClip, deltaTone, formatSplitDelta, splitDeltas } from '../lib/split';
 import { simulate, type Monsoon } from '../sim/econ';
+import { commitPathPair } from '../sim/merkleTimeline';
 import { MapWorkspace, type MapHandle } from './MapWorkspace';
 import { Badge } from './ui/badge';
+import { Card, CardContent, CardHeader, CardTitle } from './ui/card';
 import { Slider } from './ui/slider';
 
 interface CameraLike {
@@ -44,6 +46,10 @@ export function SplitComparator(props: SplitComparatorProps) {
   const simA = useMemo(() => simulate(scenario, year, pathA, { monsoon, dams, gauge }), [scenario, year, pathA, monsoon, dams, gauge]);
   const simB = useMemo(() => simulate(scenario, year, pathB, { monsoon, dams, gauge }), [scenario, year, pathB, monsoon, dams, gauge]);
   const deltas = useMemo(() => splitDeltas(simA.metrics, simB.metrics), [simA, simB]);
+  const merkle = useMemo(
+    () => commitPathPair(pathA, pathB, [props.labelA, props.labelB]),
+    [pathA, pathB, props.labelA, props.labelB],
+  );
 
   const syncCamera = (side: 'a' | 'b', camera: CameraLike) => {
     const expected = applied.current[side];
@@ -173,6 +179,38 @@ export function SplitComparator(props: SplitComparatorProps) {
           </div>
         ))}
       </div>
+
+      <Card className="split-merkle" aria-label="Merkle branch diff">
+        <CardHeader>
+          <CardTitle>
+            <GitBranch size={11} strokeWidth={1.9} aria-hidden /> Merkle branches
+          </CardTitle>
+          <Badge variant="outline">shared depth {merkle.diff.sharedDepth}</Badge>
+        </CardHeader>
+        <CardContent>
+          <div className="split-merkle-row">
+            <Badge variant="midnight">A</Badge>
+            <code title={merkle.a}>{merkle.a.slice(0, 12)}</code>
+            <span className="muted small">+{merkle.diff.aOnly.length}</span>
+          </div>
+          <div className="split-merkle-row">
+            <Badge variant="gold">B</Badge>
+            <code title={merkle.b}>{merkle.b.slice(0, 12)}</code>
+            <span className="muted small">+{merkle.diff.bOnly.length}</span>
+          </div>
+          <div className="split-merkle-row">
+            <span className="stat-label">common</span>
+            <code title={merkle.diff.commonAncestor ?? 'none'}>
+              {merkle.diff.commonAncestor ? merkle.diff.commonAncestor.slice(0, 12) : 'none'}
+            </code>
+          </div>
+          {merkle.diff.diverged && (
+            <p className="muted small split-merkle-note">
+              A {merkle.diff.aOnly[0]?.note ?? '−'} → B {merkle.diff.bOnly[0]?.note ?? '−'}
+            </p>
+          )}
+        </CardContent>
+      </Card>
     </section>
   );
 }

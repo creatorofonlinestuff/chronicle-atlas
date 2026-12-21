@@ -106,3 +106,14 @@ Captured with the Playwright browser at `1440x900` and `390x844`; the PNGs live 
 - `docs/visual-audit/level6-shock-injector-1440x900.png` - Shock Injector sheet with a Surat port-blockade candidate and the four instant delta cards.
 - `docs/visual-audit/level6-era-timeline-390x844.png` - mobile Era & Timeline sheet: scrubber, diagnostics, branch/long-game/dispatch actions and the era event list.
 - Flaw found and fixed during the audit: the Fiedler/Turchin diagnostic badges overflowed the mobile sheet; `.era-sheet .diag` now refuses to shrink so `flex-wrap` actually wraps them.
+
+## 2026-12-21 - Level 7 captures: commander, Merkle forks and semantic archive
+
+Captured with `scripts/visual-audit.mjs` (Playwright, Chromium) against the local dev server at `1440x900` and `390x844`; the PNGs live in `docs/visual-audit/` and are append-only. The audit closed with **AUDIT CLEAN: no console or page errors**.
+
+- `desktop-1440x900-15-grand-strategy-commander.png` - Grand Strategy drawer after consulting the QRE + MCTS commander: ? slider, Dove posture badge, per-lever QRE shares and visit-counted MCTS moves with adopt buttons.
+- `desktop-1440x900-16-grand-strategy-merkle.png` - Timeline tab: main branch hashes, a deterministic PCG64 what-if fork three turns back, the common ancestor and the trade/PSI/prosperity diff badges. The resizable hash/diff panes are the dependency-free `ResizablePanels` primitive.
+- `desktop-1440x900-18-split-merkle.png` - Split A/B comparator with the new Merkle branch card in the top-right: A/B head hashes, shared depth and common ancestor.
+- `desktop-1440x900-10-archive-semantic-search.png` - Source Archive cross-referencing with the offline PQ + SimHash index: query "Mughal road sarais caravans", eight ranked folios and per-card PQ distance / SimHash Hamming badges.
+- `mobile-390x844-11-grand-strategy.png` - mobile Grand Strategy drawer at full width with the one-column lever grid; the command rail stays pinned to the bottom.
+- The audit script's locators were refreshed for the Level 6 command rail (the old dock names no longer exist) and now cover the commander, Merkle and semantic-search surfaces. The MapLibre worker remains a dev-only 404, so the base map is blank in dev captures; the production build copies the worker into `dist`.

@@ -104,6 +104,39 @@ def solve_qre(factions, lam=2.0, rounds=300):
     return {"distributions": distributions, "lambda": lam, "iterations": iterations}
 
 
+def calibrate_logit_lambda(utilities, counts, grid=None):
+    """Maximum-likelihood lambda for a logit choice model.
+
+    Mirrors calibrateLogitLambda in src/sim/gameTheoryAi.ts: the same grid,
+    tie-breaking (first maximum) and 1e-12 probability floor are used so both
+    engines agree exactly.
+    """
+    if not utilities or len(utilities) != len(counts):
+        raise ValueError("calibration needs one count per utility")
+    if any((not isinstance(c, (int, float))) or (not math.isfinite(c)) or c < 0 for c in counts):
+        raise ValueError("calibration counts must be non-negative")
+    if sum(counts) <= 0:
+        raise ValueError("calibration needs at least one observation")
+    lambdas = list(grid) if grid is not None else [i * 0.25 for i in range(81)]
+    best = {"lambda": 0, "logLikelihood": float("-inf"), "probabilities": [], "gridPoints": len(lambdas)}
+    for lam in lambdas:
+        top = max(utilities)
+        exps = [math.exp(lam * (u - top)) for u in utilities]
+        total = sum(exps) or 1.0
+        probabilities = [e / total for e in exps]
+        log_likelihood = sum(
+            c * math.log(max(p, 1e-12)) for c, p in zip(counts, probabilities)
+        )
+        if log_likelihood > best["logLikelihood"]:
+            best = {
+                "lambda": lam,
+                "logLikelihood": log_likelihood,
+                "probabilities": probabilities,
+                "gridPoints": len(lambdas),
+            }
+    return best
+
+
 def richardson_system(alpha, beta, k, l, g, h):
     """Linear arms-race system; stable iff det(J) = alpha*beta - k*l > 0."""
     det = alpha * beta - k * l
@@ -231,6 +264,15 @@ class handler(BaseHTTPRequestHandler):
             except (TypeError, ValueError):
                 richardson_params[key] = default
         result["richardson"] = richardson_system(**richardson_params)
+        observations = data.get("observations")
+        if isinstance(observations, dict):
+            try:
+                result["calibration"] = calibrate_logit_lambda(
+                    observations.get("utilities") or [],
+                    observations.get("counts") or [],
+                )
+            except (TypeError, ValueError) as exc:
+                result["calibration"] = {"error": str(exc)}
         self._send(200, result)
 
     def log_message(self, fmt, *args):

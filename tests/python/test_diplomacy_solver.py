@@ -96,3 +96,29 @@ def test_richardson_equilibrium_solves_the_system():
     x, y = res["equilibrium"]
     assert abs(-alpha * x + k * y + g) < 1e-5
     assert abs(l * x - beta * y + h) < 1e-5
+
+
+def test_calibration_recovers_the_shared_typescript_fixture():
+    # Same fixture as src/sim/gameTheoryAi.test.ts: the TS engine returns 1.25.
+    res = ds.calibrate_logit_lambda([0, 1, 0.5, -0.5], [10, 40, 30, 5])
+    assert res["lambda"] == 1.25
+    assert abs(sum(res["probabilities"]) - 1.0) < 1e-12
+    assert res["gridPoints"] == 81
+    assert res["probabilities"][1] > res["probabilities"][0]
+
+
+def test_calibration_prefers_sharper_rationality_for_decisive_choices():
+    diffuse = ds.calibrate_logit_lambda([0, 1, 2], [10, 10, 10])
+    decisive = ds.calibrate_logit_lambda([0, 1, 2], [1, 5, 40])
+    assert decisive["lambda"] > diffuse["lambda"]
+
+
+def test_calibration_validates_observations():
+    import pytest
+
+    with pytest.raises(ValueError):
+        ds.calibrate_logit_lambda([1, 2], [1])
+    with pytest.raises(ValueError):
+        ds.calibrate_logit_lambda([1, 2], [1, -1])
+    with pytest.raises(ValueError):
+        ds.calibrate_logit_lambda([1, 2], [0, 0])

@@ -1,0 +1,52 @@
+import { fireEvent, render, screen } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
+import { SCENARIOS } from '../data/scenarios';
+import { advanceDecade, initialStrategy } from '../sim/strategy';
+import { GrandStrategy } from './GrandStrategy';
+
+const scenario = SCENARIOS[0];
+const state = advanceDecade(
+  advanceDecade(advanceDecade(initialStrategy(scenario), 'naval', scenario), 'granary', scenario),
+  'alliance',
+  scenario,
+);
+
+const renderStrategy = () =>
+  render(
+    <GrandStrategy
+      scenario={scenario}
+      state={state}
+      onAdvance={vi.fn()}
+      onReset={vi.fn()}
+      onClose={vi.fn()}
+    />,
+  );
+
+describe('GrandStrategy analysis', () => {
+  it('renders the live Lanchester attrition invariants', () => {
+    renderStrategy();
+    expect(screen.getByText('Lanchester field')).toBeInTheDocument();
+    expect(screen.getByText(/mass error/)).toBeInTheDocument();
+    expect(screen.getByText(/min force/)).toBeInTheDocument();
+    expect(document.querySelector('.strategy-gauges')).not.toBeNull();
+  });
+
+  it('consults the QRE/MCTS commander and adopts a move', () => {
+    renderStrategy();
+    fireEvent.mouseDown(screen.getByRole('tab', { name: 'Commander' }));
+    fireEvent.click(screen.getByRole('button', { name: /Consult commander/ }));
+    expect(document.querySelector('.strategy-qre')).not.toBeNull();
+    const adopt = screen.getAllByRole('button', { name: 'Adopt' });
+    expect(adopt.length).toBeGreaterThan(0);
+    fireEvent.click(adopt[0]);
+  });
+
+  it('forks a what-if Merkle branch and diffs it', () => {
+    renderStrategy();
+    fireEvent.mouseDown(screen.getByRole('tab', { name: 'Timeline' }));
+    expect(screen.getByRole('separator', { name: 'Resize Merkle panes' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Fork what-if/ }));
+    expect(screen.getByText(/What-if head/)).toBeInTheDocument();
+    expect(screen.getByText(/Common ancestor/)).toBeInTheDocument();
+  });
+});

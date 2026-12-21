@@ -39,6 +39,12 @@ import { buildBroadsheet } from './lib/broadsheet';
 import { createNote, noteStore, type ChronicleNote } from './lib/notes';
 import { defaultSession, sessionStore, type CameraState, type SessionSnapshot } from './lib/session';
 import { applyShocks, createShock, type Shock, type ShockType } from './lib/shocks';
+import {
+  createStrategyCampaign,
+  mirrorStrategy,
+  persistStrategy,
+  restoreStrategy,
+} from './lib/sync/strategyCampaign';
 import { WORLD_GAZETTEER } from './lib/topicStudio';
 import { epidemicFront, isochronesNow, realityDivergenceJs, replayDiagnostics } from './sim/replay';
 import { generateDispatch, type DispatchArticle } from './sim/dispatch';
@@ -158,8 +164,9 @@ export default function App() {
   const [strategy, setStrategy] = useState<StrategyState>(() => {
     const seed =
       SCENARIO_BY_ID[boot.scenarioId] ?? boot.customScenarios.find((s) => s.id === boot.scenarioId) ?? SCENARIOS[0];
-    return initialStrategy(seed);
+    return restoreStrategy(seed.id) ?? initialStrategy(seed);
   });
+  const strategyCampaign = useMemo(() => createStrategyCampaign(scenarioId), [scenarioId]);
   const [splitOpen, setSplitOpen] = useState(false);
   const [shockMode, setShockMode] = useState(false);
   const [shockTarget, setShockTarget] = useState<{ kind: 'hub' | 'corridor'; id: string } | null>(null);
@@ -169,6 +176,12 @@ export default function App() {
     epidemic: false,
     isochrones: false,
   });
+  useEffect(() => {
+    // Persist the Long Game across reloads: synchronous localStorage first,
+    // then a best-effort durable mirror (IndexedDB in browsers).
+    void persistStrategy(strategyCampaign, strategy).catch(() => {});
+    void mirrorStrategy(scenarioId, strategy).catch(() => {});
+  }, [strategyCampaign, scenarioId, strategy]);
   const mapHandle = useRef<MapHandle | null>(null);
   const [sound, setSound] = useState(false);
   const [engines, setEngines] = useState<EngineStatus>({ econ: 'local', hydro: 'local', diplomacy: 'local', timeline: 'local' });
@@ -563,7 +576,7 @@ export default function App() {
     setShockTarget(null);
     setShockType(null);
     setShockMode(false);
-    setStrategy(initialStrategy(next));
+    setStrategy(restoreStrategy(next.id) ?? initialStrategy(next));
     setSplitOpen(false);
     dismissed.current.clear();
   };
@@ -586,7 +599,7 @@ export default function App() {
       setYearState(fallback.startYear);
       setPath([]);
       setVisited([[]]);
-      setStrategy(initialStrategy(fallback));
+      setStrategy(restoreStrategy(fallback.id) ?? initialStrategy(fallback));
     }
   };
 

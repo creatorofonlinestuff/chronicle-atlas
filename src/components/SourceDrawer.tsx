@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { BookOpen, Scale, ScrollText, X } from 'lucide-react';
+import { useMemo, useState } from 'react';
+import { BookOpen, Scale, ScrollText, Search, X } from 'lucide-react';
 import type { Metrics, Scenario } from '../data/types';
 import {
   SOURCE_KIND_LABEL,
@@ -7,6 +7,7 @@ import {
   sourcesForScenario,
   type SourceKind,
 } from '../data/sources';
+import { SEMANTIC_MODEL, buildSemanticIndex } from '../lib/semanticIndex';
 import { Badge } from './ui/badge';
 import { Tabs, TabsList, TabsTrigger } from './ui/tabs';
 import { Tooltip, TooltipProvider } from './ui/tooltip';
@@ -27,8 +28,29 @@ const fmt1 = (value: number) => value.toFixed(1);
 
 export function SourceDrawer(props: SourceDrawerProps) {
   const [filter, setFilter] = useState<Filter>('all');
-  const sources = sourcesForScenario(props.scenario.id);
-  const visible = filter === 'all' ? sources : sources.filter((source) => source.kind === filter);
+  const [query, setQuery] = useState('');
+  const sources = useMemo(() => sourcesForScenario(props.scenario.id), [props.scenario.id]);
+  const index = useMemo(
+    () =>
+      buildSemanticIndex(
+        sources.map((source) => ({
+          id: source.id,
+          text: `${source.title} ${source.title} ${source.excerpt} ${source.context} ${source.citation} ${SOURCE_KIND_LABEL[source.kind]}`,
+        })),
+        { subspaces: 4, centroids: 12, seed: props.scenario.id },
+      ),
+    [sources, props.scenario.id],
+  );
+  const trimmed = query.trim();
+  const hits = useMemo(() => (trimmed ? index.search(trimmed, sources.length) : []), [index, trimmed, sources.length]);
+  const hitById = useMemo(() => new Map(hits.map((hit) => [hit.id, hit])), [hits]);
+  const visible = useMemo(() => {
+    const filtered = filter === 'all' ? sources : sources.filter((source) => source.kind === filter);
+    if (!trimmed) return filtered;
+    return [...filtered].sort(
+      (a, b) => (hitById.get(a.id)?.rank ?? Number.MAX_SAFE_INTEGER) - (hitById.get(b.id)?.rank ?? Number.MAX_SAFE_INTEGER),
+    );
+  }, [filter, sources, trimmed, hitById]);
   const recorded = props.recorded;
   const deltas = recorded
     ? [
@@ -60,6 +82,28 @@ export function SourceDrawer(props: SourceDrawerProps) {
           Excerpts are short editorial paraphrases of the cited works, paired with the simulated branch so the
           recorded record and the divergence can be read side by side.
         </p>
+
+        <div className="source-search">
+          <Search size={12} strokeWidth={1.9} aria-hidden />
+          <input
+            type="search"
+            className="text-input"
+            value={query}
+            placeholder="Cross-reference the archive…"
+            aria-label="Search the source archive"
+            onChange={(event) => setQuery(event.target.value)}
+          />
+          {query && (
+            <button type="button" className="icon-button" aria-label="Clear source search" onClick={() => setQuery('')}>
+              <X size={11} strokeWidth={1.9} aria-hidden />
+            </button>
+          )}
+        </div>
+        {trimmed && (
+          <p className="muted small source-search-note">
+            {hits.length} folios ranked offline · {SEMANTIC_MODEL.quantizer}
+          </p>
+        )}
 
         {deltas.length > 0 && (
           <div className="source-compare" aria-label="Recorded versus branch">
@@ -101,31 +145,41 @@ export function SourceDrawer(props: SourceDrawerProps) {
           {visible.length === 0 && (
             <p className="muted small">No archival folios are curated for this timeline yet.</p>
           )}
-          {visible.map((source) => (
-            <article key={source.id} className={`source-card source-${source.kind}`}>
-              <header className="source-head">
-                <Badge variant={source.kind === 'debate' ? 'gold' : source.kind === 'ledger' ? 'pos' : 'outline'}>
-                  {source.kind === 'debate' ? <Scale size={10} strokeWidth={1.9} aria-hidden /> : source.kind === 'ledger' ? <ScrollText size={10} strokeWidth={1.9} aria-hidden /> : <BookOpen size={10} strokeWidth={1.9} aria-hidden />}
-                  {SOURCE_KIND_LABEL[source.kind]}
-                </Badge>
-                <span className="num muted small">{source.year}</span>
-              </header>
-              <h3>{source.title}</h3>
-              <p className="source-citation">{source.citation}</p>
-              <blockquote className="source-excerpt">{source.excerpt}</blockquote>
-              <p className="source-context muted small">{source.context}</p>
-              {source.positions && (
-                <div className="source-positions">
-                  {source.positions.map((position) => (
-                    <div key={position.school} className="source-position">
-                      <b>{position.school}</b>
-                      <span>{position.claim}</span>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </article>
-          ))}
+          {visible.map((source) => {
+            const hit = hitById.get(source.id);
+            return (
+              <article key={source.id} className={`source-card source-${source.kind}`}>
+                <header className="source-head">
+                  <Badge variant={source.kind === 'debate' ? 'gold' : source.kind === 'ledger' ? 'pos' : 'outline'}>
+                    {source.kind === 'debate' ? <Scale size={10} strokeWidth={1.9} aria-hidden /> : source.kind === 'ledger' ? <ScrollText size={10} strokeWidth={1.9} aria-hidden /> : <BookOpen size={10} strokeWidth={1.9} aria-hidden />}
+                    {SOURCE_KIND_LABEL[source.kind]}
+                  </Badge>
+                  <span className="num muted small">{source.year}</span>
+                  {hit && (
+                    <Tooltip label="Product-quantised embedding distance and 64-bit SimHash Hamming distance; computed offline.">
+                      <Badge variant="outline">
+                        PQ {hit.distance.toFixed(2)} · SH {hit.simhashDistance}
+                      </Badge>
+                    </Tooltip>
+                  )}
+                </header>
+                <h3>{source.title}</h3>
+                <p className="source-citation">{source.citation}</p>
+                <blockquote className="source-excerpt">{source.excerpt}</blockquote>
+                <p className="source-context muted small">{source.context}</p>
+                {source.positions && (
+                  <div className="source-positions">
+                    {source.positions.map((position) => (
+                      <div key={position.school} className="source-position">
+                        <b>{position.school}</b>
+                        <span>{position.claim}</span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </article>
+            );
+          })}
         </section>
 
         <Tooltip label="Figures are fictional simulation output, not historical statistics.">

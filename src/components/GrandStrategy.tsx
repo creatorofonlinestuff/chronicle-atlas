@@ -1,17 +1,32 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import type { LucideIcon } from 'lucide-react';
 import {
   ArrowRight,
+  Brain,
   Coins,
+  GitBranch,
   Handshake,
   Hourglass,
   Landmark,
   RotateCcw,
   Ship,
+  Swords,
   Wheat,
   X,
 } from 'lucide-react';
 import type { Scenario } from '../data/types';
+import {
+  LANCHESTER_EQUATIONS,
+  battlefieldFromHubs,
+  solveLanchester,
+} from '../sim/lanchesterPde';
+import {
+  buildStrategyTimeline,
+  forkWhatIf,
+  mctsCommand,
+  type CommanderReport,
+} from '../sim/gameTheoryAi';
+import { seedFromKey, type TimelineDiff } from '../sim/merkleTimeline';
 import {
   MAX_POLICY_LEVEL,
   POLICY_LEVERS,
@@ -23,6 +38,11 @@ import {
 } from '../sim/strategy';
 import { Sparkline } from './Sparkline';
 import { Badge } from './ui/badge';
+import { Card, CardContent, CardHeader, CardTitle } from './ui/card';
+import { ResizablePanels } from './ui/resizable';
+import { ScrollArea } from './ui/scroll-area';
+import { Slider } from './ui/slider';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from './ui/tabs';
 import { Tooltip, TooltipProvider } from './ui/tooltip';
 
 const LEVER_ICON: Record<PolicyLever, LucideIcon> = {
@@ -42,12 +62,20 @@ interface GrandStrategyProps {
 }
 
 const pct = (value: number) => `${Math.round(value * 100)}%`;
+const shortHash = (hash: string | null) => (hash ? hash.slice(0, 10) : 'genesis');
+const signed = (value: number, digits = 2) => `${value > 0 ? '+' : ''}${value.toFixed(digits)}`;
 
 export function GrandStrategy({ scenario, state, onAdvance, onReset, onClose }: GrandStrategyProps) {
   const [pending, setPending] = useState<PolicyLever | null>(null);
+  const [lambda, setLambda] = useState(2.4);
+  const [report, setReport] = useState<CommanderReport | null>(null);
+  const [fork, setFork] = useState<{ head: string; diff: TimelineDiff } | null>(null);
   useEffect(() => {
     setPending(null);
   }, [state.turn]);
+  useEffect(() => {
+    setFork(null);
+  }, [state.history.length]);
 
   const last = state.history[state.history.length - 1];
   const trade = last?.trade ?? state.ecology.trade;
@@ -55,6 +83,54 @@ export function GrandStrategy({ scenario, state, onAdvance, onReset, onClose }: 
   const prosperity = last?.prosperity ?? 50;
   const pendingName = POLICY_LEVERS.find((lever) => lever.id === pending)?.name;
   const hubName = (id: string) => scenario.hubs.find((hub) => hub.id === id)?.name ?? id;
+
+  const battlefield = useMemo(() => battlefieldFromHubs(scenario.hubs, 8, 8), [scenario.hubs]);
+  const attrition = useMemo(() => {
+    const cells = battlefield.rows * battlefield.cols;
+    const source = new Float64Array(cells).fill(0.06 + state.policies.granary * 0.03);
+    return solveLanchester(battlefield, {
+      steps: 48,
+      dt: 1,
+      attackerEfficiency: 0.022 + state.policies.naval * 0.004,
+      defenderEfficiency: 0.02 + state.policies.tariff * 0.003,
+      supplyDiffusion: 9,
+      supplySource: source,
+      attackerSupplyDraw: 0.003,
+      defenderSupplyDraw: 0.003,
+    });
+  }, [battlefield, state.policies]);
+  const attritionLast = attrition.frames[attrition.frames.length - 1];
+  const supplyInitial = battlefield.supply.reduce((sum, value) => sum + value, 0);
+  const supplyShare = Math.min(1, attritionLast.supply / Math.max(1e-6, supplyInitial));
+  const forceShare = attritionLast.attacker / Math.max(1e-6, attritionLast.attacker + attritionLast.defender);
+  const massOk = Math.abs(attrition.invariants.massError) < 1e-6;
+
+  const mainTimeline = useMemo(() => buildStrategyTimeline(state.history, 'main'), [state.history]);
+
+  const commander = () => {
+    setReport(
+      mctsCommand(state, scenario, {
+        simulations: 32,
+        horizon: 3,
+        lambda,
+        fog: 0.6,
+        seed: `${state.scenarioId}:${state.turn}:${lambda.toFixed(2)}`,
+      }),
+    );
+  };
+
+  const runFork = () => {
+    const result = forkWhatIf(
+      mainTimeline.timeline,
+      mainTimeline.tip,
+      seedFromKey(`${state.scenarioId}:${state.turn}`),
+      3,
+      scenario.startYear,
+    );
+    setFork({ head: result.head, diff: result.diff });
+  };
+
+  const qreEntries = Object.entries(report?.qre ?? {}) as [PolicyLever | 'hold', number][];
 
   return (
     <TooltipProvider>
@@ -174,6 +250,209 @@ export function GrandStrategy({ scenario, state, onAdvance, onReset, onClose }: 
             />
           </div>
         )}
+
+        <Tabs defaultValue="attrition" className="strategy-tabs">
+          <TabsList aria-label="Strategy analysis">
+            <TabsTrigger value="attrition">Attrition</TabsTrigger>
+            <TabsTrigger value="commander">Commander</TabsTrigger>
+            <TabsTrigger value="timeline">Timeline</TabsTrigger>
+          </TabsList>
+
+          <TabsContent value="attrition">
+            <Card className="strategy-card">
+              <CardHeader>
+                <CardTitle>
+                  <Swords size={12} strokeWidth={1.8} aria-hidden /> Lanchester field
+                </CardTitle>
+                <Badge variant={attrition.clamped ? 'gold' : 'pos'}>
+                  Δt {attrition.dtUsed.toFixed(2)} · CFL {attrition.cfl.binding}
+                </Badge>
+              </CardHeader>
+              <CardContent>
+                <div className="strategy-gauges">
+                  <div className="strategy-gauge">
+                    <span className="stat-label">Supply state</span>
+                    <div className="meter">
+                      <div className="meter-fill gold" style={{ width: `${supplyShare * 100}%` }} />
+                    </div>
+                    <span className="num small">{pct(supplyShare)}</span>
+                  </div>
+                  <div className="strategy-gauge">
+                    <span className="stat-label">Attacker share</span>
+                    <div className="meter">
+                      <div className="meter-fill burgundy" style={{ width: `${forceShare * 100}%` }} />
+                    </div>
+                    <span className="num small">{pct(forceShare)}</span>
+                  </div>
+                </div>
+                <Sparkline
+                  ariaLabel="Attrition curves for attacker and defender"
+                  series={[
+                    { values: attrition.frames.map((frame) => frame.attacker), color: '#E5A93C' },
+                    { values: attrition.frames.map((frame) => frame.defender), color: '#B45309' },
+                  ]}
+                />
+                <div className="strategy-invariants">
+                  <Badge variant={massOk ? 'pos' : 'neg'}>mass error {attrition.invariants.massError.toExponential(1)}</Badge>
+                  <Badge variant={attrition.invariants.minForce >= 0 ? 'pos' : 'neg'}>min force ≥ 0</Badge>
+                  <Badge variant="outline">{attrition.steps} steps</Badge>
+                </div>
+                <p className="muted small">
+                  <code>{LANCHESTER_EQUATIONS.square}</code> · <code>{LANCHESTER_EQUATIONS.supply}</code> · CFL{' '}
+                  <code>{LANCHESTER_EQUATIONS.cfl}</code>
+                </p>
+              </CardContent>
+            </Card>
+          </TabsContent>
+
+          <TabsContent value="commander">
+            <Card className="strategy-card">
+              <CardHeader>
+                <CardTitle>
+                  <Brain size={12} strokeWidth={1.8} aria-hidden /> QRE + MCTS commander
+                </CardTitle>
+                {report && (
+                  <Tooltip label={report.postureMeta.description}>
+                    <Badge variant={report.postureMeta.tone}>{report.postureMeta.label}</Badge>
+                  </Tooltip>
+                )}
+              </CardHeader>
+              <CardContent>
+                <label className="strategy-slider">
+                  <span className="stat-label">
+                    Bounded rationality λ = {lambda.toFixed(1)}
+                  </span>
+                  <Slider
+                    value={[lambda]}
+                    min={0.2}
+                    max={6}
+                    step={0.1}
+                    aria-label="Bounded rationality lambda"
+                    onValueChange={([value]) => setLambda(value)}
+                  />
+                </label>
+                <button type="button" className="secondary-button" onClick={commander}>
+                  <Brain size={12} strokeWidth={1.8} aria-hidden /> Consult commander
+                </button>
+                {report ? (
+                  <>
+                    <div className="strategy-qre">
+                      {qreEntries.map(([key, probability]) => (
+                        <div key={key} className="strategy-qre-row">
+                          <span className="stat-label">{key}</span>
+                          <div className="meter thin">
+                            <div className="meter-fill gold" style={{ width: `${probability * 100}%` }} />
+                          </div>
+                          <span className="num small">{pct(probability)}</span>
+                        </div>
+                      ))}
+                    </div>
+                    <ScrollArea className="strategy-mcts">
+                      <ol>
+                        {[...report.moves]
+                          .sort((a, b) => b.visits - a.visits)
+                          .map((move) => (
+                            <li key={move.key}>
+                              <span className="num">{move.key}</span>
+                              <span className="muted small">
+                                {move.visits} visits · {move.meanValue.toFixed(2)}
+                              </span>
+                              <button
+                                type="button"
+                                className="chip tiny"
+                                onClick={() => setPending(move.policy)}
+                              >
+                                Adopt
+                              </button>
+                            </li>
+                          ))}
+                      </ol>
+                    </ScrollArea>
+                    <p className="muted small">
+                      {report.simulations} simulations · {report.nodes} nodes · fog σ {report.fog.toFixed(2)} · seed{' '}
+                      {report.seedLabel}
+                    </p>
+                  </>
+                ) : (
+                  <p className="muted small">
+                    The commander samples decades under fog of war and returns a bounded-rational posture.
+                  </p>
+                )}
+              </CardContent>
+            </Card>
+          </TabsContent>
+
+          <TabsContent value="timeline">
+            <Card className="strategy-card">
+              <CardHeader>
+                <CardTitle>
+                  <GitBranch size={12} strokeWidth={1.8} aria-hidden /> Merkle branch
+                </CardTitle>
+                <Badge variant="midnight">{shortHash(mainTimeline.tip)}</Badge>
+              </CardHeader>
+              <CardContent>
+                <ResizablePanels
+                  label="Resize Merkle panes"
+                  first={
+                    <ScrollArea className="strategy-merkle-list">
+                      <ol>
+                        {mainTimeline.timeline.pathTo(mainTimeline.tip).map((node) => (
+                          <li key={node.id}>
+                            <span className="num muted small">{node.depth.toString().padStart(2, '0')}</span>
+                            <span>{node.delta?.year ?? 0}</span>
+                            <Badge variant="outline">{node.delta?.policy ?? 'genesis'}</Badge>
+                            <code>{shortHash(node.id)}</code>
+                          </li>
+                        ))}
+                      </ol>
+                    </ScrollArea>
+                  }
+                  second={
+                    <div className="strategy-merkle-diff">
+                      {fork ? (
+                        <>
+                          <p className="stat-label">
+                            Common ancestor <code>{shortHash(fork.diff.commonAncestor)}</code>
+                          </p>
+                          <p className="stat-label">
+                            What-if head <code>{shortHash(fork.head)}</code>
+                          </p>
+                          <div className="strategy-invariants">
+                            <Badge variant={fork.diff.metricDelta.trade >= 0 ? 'pos' : 'neg'}>
+                              trade {signed(fork.diff.metricDelta.trade)}
+                            </Badge>
+                            <Badge variant={fork.diff.metricDelta.psi <= 0 ? 'pos' : 'neg'}>
+                              PSI {signed(fork.diff.metricDelta.psi * 100, 1)}%
+                            </Badge>
+                            <Badge variant={fork.diff.metricDelta.prosperity >= 0 ? 'pos' : 'neg'}>
+                              prosperity {signed(fork.diff.metricDelta.prosperity, 0)}
+                            </Badge>
+                          </div>
+                          <ol className="strategy-merkle-deltas">
+                            {fork.diff.bOnly.map((delta) => (
+                              <li key={delta.turn}>
+                                <span className="num">{delta.year}</span>
+                                <span>{delta.policy ?? 'hold'}</span>
+                                <span className="num muted small">{delta.trade.toFixed(1)} trade</span>
+                              </li>
+                            ))}
+                          </ol>
+                        </>
+                      ) : (
+                        <p className="muted small">
+                          Fork a deterministic what-if run from three turns back and diff it against the main branch.
+                        </p>
+                      )}
+                    </div>
+                  }
+                />
+                <button type="button" className="secondary-button" onClick={runFork}>
+                  <GitBranch size={12} strokeWidth={1.8} aria-hidden /> Fork what-if
+                </button>
+              </CardContent>
+            </Card>
+          </TabsContent>
+        </Tabs>
 
         <h3 className="section-title">Sinkhorn Flow</h3>
         <ul className="strategy-flow">

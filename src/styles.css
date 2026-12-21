@@ -5880,3 +5880,342 @@ select:focus-visible {
     width: min(252px, calc(100vw - 48px));
   }
 }
+
+/* ============================================================
+   Level 7 - commander, Merkle and semantic archive primitives
+   ============================================================ */
+
+.ui-card {
+  display: grid;
+  gap: 8px;
+  border: 1px solid var(--line);
+  background: var(--paper);
+  padding: 10px;
+}
+
+.ui-card-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.ui-card-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin: 0;
+  font-family: var(--serif);
+  font-size: 12px;
+  letter-spacing: 0.04em;
+}
+
+.ui-card-description {
+  margin: 0;
+  color: var(--muted);
+  font-size: 10px;
+}
+
+.ui-card-content {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+
+.ui-card-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  border-top: 1px solid var(--line);
+  padding-top: 6px;
+}
+
+.ui-scroll-area {
+  overflow: auto;
+  min-height: 0;
+  scrollbar-width: thin;
+  scrollbar-color: var(--line) transparent;
+}
+
+.ui-scroll-area::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+.ui-scroll-area::-webkit-scrollbar-thumb {
+  background: var(--line);
+}
+
+.ui-resizable {
+  display: flex;
+  align-items: stretch;
+  min-width: 0;
+  gap: 3px;
+}
+
+.ui-resizable-pane {
+  min-width: 0;
+  overflow: hidden;
+}
+
+.ui-resizable-handle {
+  flex: 0 0 12px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  background: transparent;
+  border: none;
+  border-left: 1px dashed var(--line);
+  border-right: 1px dashed var(--line);
+  color: var(--muted);
+  cursor: ew-resize;
+  touch-action: none;
+}
+
+.ui-resizable-handle:hover,
+.ui-resizable-handle.dragging {
+  color: var(--gold);
+  border-color: var(--gold);
+}
+
+.ui-resizable-handle:focus-visible {
+  outline: 1px solid var(--gold);
+  outline-offset: 1px;
+}
+
+.dark-panel .ui-card {
+  background: rgba(250, 243, 232, 0.03);
+  border-color: var(--war-hairline);
+}
+
+.dark-panel .ui-card-footer {
+  border-top-color: var(--war-hairline);
+}
+
+.dark-panel .ui-card-description {
+  color: rgba(250, 243, 232, 0.55);
+}
+
+.dark-panel .ui-resizable-handle {
+  border-color: var(--war-hairline);
+  color: rgba(250, 243, 232, 0.45);
+}
+
+.dark-panel .ui-scroll-area {
+  scrollbar-color: var(--war-hairline) transparent;
+}
+
+/* ---- grand strategy analysis tabs ---- */
+
+.strategy-tabs {
+  margin-top: 14px;
+}
+
+.strategy-tabs .ui-tabs-content {
+  margin-top: 8px;
+}
+
+.strategy-card {
+  gap: 9px;
+}
+
+.strategy-gauges {
+  display: grid;
+  gap: 7px;
+}
+
+.strategy-gauge {
+  display: grid;
+  grid-template-columns: 92px 1fr 38px;
+  align-items: center;
+  gap: 7px;
+}
+
+.strategy-invariants {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.strategy-slider {
+  display: grid;
+  gap: 4px;
+}
+
+.strategy-qre {
+  display: grid;
+  gap: 5px;
+}
+
+.strategy-qre-row {
+  display: grid;
+  grid-template-columns: 70px 1fr 34px;
+  align-items: center;
+  gap: 6px;
+  text-transform: capitalize;
+}
+
+.strategy-mcts {
+  max-height: 168px;
+  border-top: 1px solid var(--war-hairline);
+  border-bottom: 1px solid var(--war-hairline);
+}
+
+.strategy-mcts ol,
+.strategy-merkle-list ol,
+.strategy-merkle-deltas {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.strategy-mcts li {
+  display: grid;
+  grid-template-columns: 70px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 0;
+  border-bottom: 1px solid rgba(250, 243, 232, 0.06);
+}
+
+.strategy-mcts li > * {
+  min-width: 0;
+}
+
+.strategy-mcts li > .num {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.strategy-mcts li > .muted {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.strategy-merkle-list {
+  max-height: 190px;
+}
+
+.strategy-merkle-list li {
+  display: grid;
+  grid-template-columns: 20px 34px 1fr auto;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 0;
+  border-bottom: 1px solid rgba(250, 243, 232, 0.06);
+}
+
+.strategy-merkle-diff {
+  display: grid;
+  gap: 6px;
+  align-content: start;
+  min-height: 120px;
+}
+
+.strategy-merkle-deltas li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 2px 0;
+}
+
+/* ---- semantic source search ---- */
+
+.source-search {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  border: 1px solid var(--war-hairline);
+  background: rgba(250, 243, 232, 0.04);
+  padding: 4px 7px;
+  color: rgba(250, 243, 232, 0.6);
+}
+
+.source-search .text-input {
+  flex: 1 1 auto;
+  border: none;
+  background: transparent;
+  padding: 2px 0;
+}
+
+.source-search .text-input:focus {
+  outline: none;
+}
+
+.source-search .icon-button {
+  width: 20px;
+  height: 20px;
+}
+
+.source-search-note {
+  margin: 2px 0 0;
+  font-family: var(--mono);
+  font-size: 8px;
+  letter-spacing: 0.06em;
+}
+
+/* ---- split Merkle card ---- */
+
+.split-merkle {
+  position: absolute;
+  top: 14px;
+  right: 14px;
+  z-index: 8;
+  width: 246px;
+  background: rgba(20, 16, 14, 0.92);
+  border-color: var(--hairline);
+  color: var(--parchment);
+  backdrop-filter: blur(8px);
+}
+
+.split-merkle .ui-card-title {
+  color: var(--parchment);
+  font-size: 11px;
+}
+
+.split-merkle-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.split-merkle-row code {
+  font-family: var(--mono);
+  font-size: 9px;
+  color: rgba(250, 243, 232, 0.8);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.split-merkle-note {
+  margin: 0;
+  font-size: 9px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@media (max-width: 860px) {
+  .split-merkle {
+    top: auto;
+    bottom: 320px;
+    left: 8px;
+    width: min(246px, calc(100vw - 16px));
+  }
+
+  .strategy-gauge {
+    grid-template-columns: 78px 1fr 34px;
+  }
+}
+
+.source-search input[type='search']::-webkit-search-cancel-button,
+.source-search input[type='search']::-webkit-search-decoration {
+  -webkit-appearance: none;
+  appearance: none;
+}

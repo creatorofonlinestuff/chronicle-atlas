@@ -42,15 +42,19 @@ await audit('desktop-1440x900', desktop, [
   {
     name: 'models-sheet',
     run: async (page) => {
-      await page.getByRole('button', { name: 'Models', exact: true }).click();
+      await page.getByRole('button', { name: '34-Model Lens' }).click();
       await page.getByRole('heading', { name: '34 Mathematical Models' }).waitFor();
     },
   },
   {
     name: 'models-popover',
     run: async (page) => {
-      await page.getByRole('button', { name: /How Tinbergen Gravity Model of Bilateral Trade is calculated/ }).click();
-      await page.getByRole('dialog', { name: /Tinbergen Gravity Model of Bilateral Trade formula/ }).waitFor();
+      await page
+        .getByRole('button', { name: /How Tinbergen Gravity Model of Bilateral Trade is calculated/ })
+        .click();
+      await page
+        .getByRole('dialog', { name: /Tinbergen Gravity Model of Bilateral Trade formula/ })
+        .waitFor();
     },
   },
   { name: 'models-popover-closed', run: async (page) => page.keyboard.press('Escape') },
@@ -58,40 +62,85 @@ await audit('desktop-1440x900', desktop, [
   {
     name: 'war-room',
     run: async (page) => {
-      await page.getByRole('button', { name: 'War Room', exact: true }).click();
+      await page.getByRole('button', { name: 'War Room & Oracle' }).click();
       await page.getByRole('tab', { name: /Models \(34\)/ }).click();
     },
   },
-  { name: 'war-room-closed', run: async (page) => page.getByRole('button', { name: 'Close war room' }).click() },
+  { name: 'war-room-closed', run: closeSheet },
   {
     name: 'archive-notes',
     run: async (page) => {
-      await page.getByRole('button', { name: 'Studio', exact: true }).click();
-      await page.getByRole('menuitem', { name: 'Chronicle Notes' }).click();
+      await page.getByRole('button', { name: 'Source Analyzers' }).click();
+      await page.getByRole('tab', { name: 'Notes' }).click();
       await page.getByRole('heading', { name: 'Chronicle Notes' }).waitFor();
     },
   },
-  { name: 'archive-topics', run: async (page) => page.getByRole('tab', { name: /Topics/ }).click() },
+  {
+    name: 'archive-topics',
+    run: async (page) => {
+      await page.getByRole('tab', { name: /Topics/ }).click();
+      await page.getByRole('heading', { name: 'Custom Topic Studio' }).waitFor();
+    },
+  },
+  {
+    name: 'archive-semantic-search',
+    run: async (page) => {
+      await page.getByRole('tab', { name: 'Sources' }).click();
+      await page.getByRole('searchbox', { name: 'Search the source archive' }).fill('Mughal road sarais caravans');
+      await page.locator('.source-search-note').waitFor();
+    },
+  },
   { name: 'archive-closed', run: closeSheet },
   {
     name: 'dispatch',
     run: async (page) => {
+      await page.getByRole('button', { name: 'Era & Timeline' }).click();
       await page.getByRole('button', { name: 'Dispatch', exact: true }).click();
       await page.getByRole('dialog', { name: 'Archival dispatch' }).waitFor();
     },
   },
   { name: 'dispatch-closed', run: async (page) => page.getByRole('button', { name: 'File dispatch' }).click() },
+  { name: 'era-closed', run: async (page) => page.keyboard.press('Escape') },
   {
-    name: 'dock-collapsed',
-    run: async (page) => page.getByRole('button', { name: 'Collapse command dock' }).click(),
+    name: 'grand-strategy-commander',
+    run: async (page) => {
+      await page.getByRole('button', { name: 'Era & Timeline' }).click();
+      await page.getByRole('button', { name: 'Long game' }).click();
+      await page.getByRole('heading', { name: 'Grand Strategy Turn Engine' }).waitFor();
+      await page.getByRole('tab', { name: 'Commander' }).click();
+      await page.getByRole('button', { name: 'Consult commander' }).click();
+      await page.locator('.strategy-qre').waitFor();
+    },
   },
+  {
+    name: 'grand-strategy-merkle',
+    run: async (page) => {
+      await page.getByRole('tab', { name: 'Timeline' }).click();
+      await page.getByRole('button', { name: 'Fork what-if' }).click();
+      await page.getByText('What-if head').waitFor();
+    },
+  },
+  {
+    name: 'grand-strategy-closed',
+    run: async (page) => page.getByRole('button', { name: 'Close grand strategy' }).click(),
+  },
+  {
+    name: 'split-merkle',
+    run: async (page) => {
+      await page.getByRole('button', { name: 'Layers' }).click();
+      await page.getByRole('button', { name: 'Split A/B' }).click();
+      await page.getByRole('region', { name: 'Split timeline comparator' }).waitFor();
+      await page.locator('.split-merkle').waitFor();
+    },
+  },
+  { name: 'split-closed', run: async (page) => page.getByRole('button', { name: 'Close split comparator' }).click() },
 ]);
 
 await audit('mobile-390x844', mobile, [
   {
     name: 'models-sheet',
     run: async (page) => {
-      await page.getByRole('button', { name: 'Models', exact: true }).click();
+      await page.getByRole('button', { name: '34-Model Lens' }).click();
       await page.getByRole('heading', { name: '34 Mathematical Models' }).waitFor();
     },
   },
@@ -99,15 +148,16 @@ await audit('mobile-390x844', mobile, [
   {
     name: 'war-room',
     run: async (page) => {
-      await page.getByRole('button', { name: 'War Room', exact: true }).click();
+      await page.getByRole('button', { name: 'War Room & Oracle' }).click();
+      await page.getByRole('tab', { name: 'Hydrology' }).click();
     },
   },
-  { name: 'war-room-closed', run: async (page) => page.getByRole('button', { name: 'Close war room' }).click() },
+  { name: 'war-room-closed', run: closeSheet },
   {
     name: 'archive-notes',
     run: async (page) => {
-      await page.getByRole('button', { name: 'Studio', exact: true }).click();
-      await page.getByRole('menuitem', { name: 'Chronicle Notes' }).click();
+      await page.getByRole('button', { name: 'Source Analyzers' }).click();
+      await page.getByRole('tab', { name: 'Notes' }).click();
       await page.getByRole('heading', { name: 'Chronicle Notes' }).waitFor();
     },
   },
@@ -115,9 +165,24 @@ await audit('mobile-390x844', mobile, [
   {
     name: 'dispatch',
     run: async (page) => {
+      await page.getByRole('button', { name: 'Era & Timeline' }).click();
       await page.getByRole('button', { name: 'Dispatch', exact: true }).click();
       await page.getByRole('dialog', { name: 'Archival dispatch' }).waitFor();
     },
+  },
+  { name: 'dispatch-closed', run: async (page) => page.getByRole('button', { name: 'File dispatch' }).click() },
+  { name: 'era-closed', run: async (page) => page.keyboard.press('Escape') },
+  {
+    name: 'grand-strategy',
+    run: async (page) => {
+      await page.getByRole('button', { name: 'Era & Timeline' }).click();
+      await page.getByRole('button', { name: 'Long game' }).click();
+      await page.getByRole('heading', { name: 'Grand Strategy Turn Engine' }).waitFor();
+    },
+  },
+  {
+    name: 'grand-strategy-closed',
+    run: async (page) => page.getByRole('button', { name: 'Close grand strategy' }).click(),
   },
 ]);
 
