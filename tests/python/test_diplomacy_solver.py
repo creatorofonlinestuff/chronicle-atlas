@@ -122,3 +122,74 @@ def test_calibration_validates_observations():
         ds.calibrate_logit_lambda([1, 2], [1, -1])
     with pytest.raises(ValueError):
         ds.calibrate_logit_lambda([1, 2], [0, 0])
+
+
+FRONTIER = [
+    {"a": 0, "b": 10},
+    {"a": 5, "b": 5},
+    {"a": 10, "b": 0},
+    {"a": 4, "b": 4},
+    {"a": 5, "b": 6},
+]
+
+
+def test_bargaining_frontier_is_a_staircase():
+    assert ds.pareto_frontier(FRONTIER) == [
+        {"a": 0, "b": 10},
+        {"a": 5, "b": 6},
+        {"a": 10, "b": 0},
+    ]
+    assert ds.pareto_frontier([{"a": 2, "b": 3}]) == [{"a": 2, "b": 3}]
+    assert ds.pareto_frontier([{"a": float("nan"), "b": 1}]) == []
+
+
+def test_nash_bargaining_fixture():
+    # Same frontier as src/sim/diplomacyBargaining.test.ts.
+    res = ds.nash_bargaining(BILATERAL, {"a": 0, "b": 0})
+    assert abs(res["point"]["a"] - 20.0 / 3.0) < 1e-6
+    assert abs(res["point"]["b"] - 5.0) < 1e-9
+    assert abs(res["product"] - 100.0 / 3.0) < 1e-6
+
+
+def test_kalai_smorodinsky_fixture():
+    res = ds.kalai_smorodinsky(BILATERAL, {"a": 0, "b": 0})
+    assert abs(res["point"]["a"] - 40.0 / 7.0) < 1e-6
+    assert abs(res["point"]["b"] - 40.0 / 7.0) < 1e-6
+    assert abs(res["ratios"]["a"] - res["ratios"]["b"]) < 1e-9
+
+
+def test_bargaining_methods_differ_on_an_asymmetric_frontier():
+    nash = ds.nash_bargaining(BILATERAL, {"a": 0, "b": 0})
+    ks = ds.kalai_smorodinsky(BILATERAL, {"a": 0, "b": 0})
+    assert nash["point"] != ks["point"]
+    assert nash["method"] == "nash"
+    assert ks["method"] == "kalai-smorodinsky"
+
+
+def test_bargaining_respects_an_interior_disagreement():
+    interior = [{"a": 2, "b": 8}, {"a": 6, "b": 6}, {"a": 9, "b": 2}]
+    for solve in (ds.nash_bargaining, ds.kalai_smorodinsky):
+        res = solve(interior, {"a": 1, "b": 1})
+        assert res["gains"]["a"] > 0 and res["gains"]["b"] > 0
+        assert res["point"]["a"] > 1 and res["point"]["b"] > 1
+
+
+def test_bargaining_returns_none_when_dominated():
+    dominated = [{"a": 0, "b": 0}, {"a": 1, "b": 0}, {"a": 0, "b": 1}]
+    assert ds.nash_bargaining(dominated, {"a": 2, "b": 2}) is None
+    assert ds.kalai_smorodinsky(dominated, {"a": 2, "b": 2}) is None
+    assert ds.nash_bargaining([], {"a": 0, "b": 0}) is None
+
+
+def test_bargaining_is_deterministic():
+    assert ds.nash_bargaining(BILATERAL, {"a": 0, "b": 0}) == ds.nash_bargaining(BILATERAL, {"a": 0, "b": 0})
+    assert ds.kalai_smorodinsky(BILATERAL, {"a": 0, "b": 0}) == ds.kalai_smorodinsky(BILATERAL, {"a": 0, "b": 0})
+
+
+def test_bargaining_marks_frontier_points():
+    res = ds.nash_bargaining([{"a": 0, "b": 10}, {"a": 10, "b": 0}], {"a": 0, "b": 0})
+    assert res["onFrontier"] is False  # interior of the segment
+    endpoint = ds.nash_bargaining([{"a": 5, "b": 5}], {"a": 0, "b": 0})
+    assert endpoint["onFrontier"] is True
+
+BILATERAL = [{"a": 0, "b": 10}, {"a": 8, "b": 4}, {"a": 10, "b": 0}]

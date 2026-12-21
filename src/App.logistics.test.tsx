@@ -44,4 +44,15 @@ describe('logistics, recon and sandbox wiring', () => {
     fireEvent.click(fuse[0]);
     expect(screen.getByText(/Archival bearing fused/)).toBeInTheDocument();
   });
+
+  it('switches to a multi-era campaign', () => {
+    render(<App />);
+    fireEvent.click(screen.getByRole('button', { name: 'Era & Timeline' }));
+    const enter = screen.getAllByRole('button', { name: 'Enter campaign' });
+    expect(enter).toHaveLength(3);
+    fireEvent.click(enter[0]);
+    expect(screen.getByText('Mughal-Rajput Consolidation')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Era & Timeline' }));
+    expect(screen.getByRole('button', { name: 'Return to campaign' })).toBeInTheDocument();
+  });
 });

@@ -60,6 +60,7 @@ import {
   type SparkPoint,
 } from './sim/econ';
 import { buildHydroNetwork, solveHydro, type HydroResult } from './sim/hydro';
+import { ERA_CAMPAIGNS, ERA_CAMPAIGN_BY_ID, eraCampaignForScenario, eraSupplyOptions } from './sim/eraCampaigns';
 import { MODEL_BY_ID_ALL, ALL_MODELS, evaluateAllModels, fmtModel } from './sim/modelIndex';
 import {
   applyReconAction,
@@ -235,7 +236,11 @@ export default function App() {
   );
   const simScenario = useMemo(() => applyShocks(policyScenario, shocks), [policyScenario, shocks]);
 
-  const theaterSupply = useMemo(() => supplyReport(scenario), [scenario]);
+  const eraCampaign = useMemo(() => eraCampaignForScenario(scenario.id), [scenario.id]);
+  const theaterSupply = useMemo(
+    () => supplyReport(scenario, eraCampaign ? eraSupplyOptions(eraCampaign) : {}),
+    [scenario, eraCampaign],
+  );
   const enemyTruth = useMemo(() => reconTruth(scenario), [scenario]);
   const reconEllipse = useMemo(() => reconReadout(recon).ellipse, [recon]);
 
@@ -1288,6 +1293,12 @@ export default function App() {
             speed={speed}
             choices={path}
             diagnostics={diagnostics}
+            eras={ERA_CAMPAIGNS}
+            activeEraId={eraCampaign?.id ?? null}
+            onEnterEra={(id) => {
+              const campaign = ERA_CAMPAIGN_BY_ID[id];
+              if (campaign) selectScenario(campaign.scenarioId);
+            }}
             onYear={setYear}
             onTogglePlay={() => setPlaying((p) => !p)}
             onSpeed={setSpeed}

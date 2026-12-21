@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { SCENARIOS } from '../data/scenarios';
 import {
   applyInterdiction,
+  corridorEdgeCost,
   planSupplyFlows,
   shortestSupplyPath,
   sinkhornTransport,
@@ -218,5 +219,21 @@ describe('scenario supply routing', () => {
     expect(report.flows.length).toBeGreaterThan(0);
     expect(Array.isArray(report.alerts)).toBe(true);
     for (const alert of report.alerts) expect(['critical', 'strained']).toContain(alert.severity);
+  });
+
+  it('applies terrain friction and capacity scaling', () => {
+    const road = scenario.corridors.find((corridor) => corridor.mode === 'road');
+    expect(road).toBeDefined();
+    const plain = corridorEdgeCost(road!, false);
+    expect(corridorEdgeCost(road!, false, { modeFriction: { road: 3 } })).toBeGreaterThan(plain);
+    expect(corridorEdgeCost(road!, false, { capacityScale: 0.5 })).toBeGreaterThan(plain);
+    expect(corridorEdgeCost(road!, false, { modeFriction: { sea: 3 } })).toBeCloseTo(plain, 12);
+    const base = supplyProblemFromScenario(scenario);
+    const heavy = supplyProblemFromScenario(scenario, {
+      modeFriction: { road: 3, rail: 3, river: 3, canal: 3, sea: 3 },
+      capacityScale: 0.5,
+    });
+    const total = (cost: number[][]) => cost.flat().reduce((sum, value) => sum + value, 0);
+    expect(total(heavy.problem.cost)).toBeGreaterThan(total(base.problem.cost));
   });
 });

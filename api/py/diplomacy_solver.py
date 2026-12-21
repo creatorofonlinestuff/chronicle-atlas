@@ -137,6 +137,121 @@ def calibrate_logit_lambda(utilities, counts, grid=None):
     return best
 
 
+def pareto_frontier(points):
+    """Keep only mutually non-dominated points as an increasing staircase.
+
+    Mirrors paretoFrontier in src/sim/diplomacyBargaining.ts.
+    """
+    unique = {}
+    for point in points:
+        a, b = float(point["a"]), float(point["b"])
+        if not (math.isfinite(a) and math.isfinite(b)):
+            continue
+        entry = {"a": a, "b": b}
+        if "label" in point:
+            entry["label"] = point["label"]
+        unique[(a, b)] = entry
+    ordered = sorted(unique.values(), key=lambda p: (-p["a"], -p["b"]))
+    frontier = []
+    max_b = float("-inf")
+    for point in ordered:
+        if point["b"] > max_b:
+            frontier.append(point)
+            max_b = point["b"]
+    frontier.reverse()
+    return frontier
+
+
+def _bargain_result(method, point, disagreement, pareto):
+    d_a, d_b = float(disagreement["a"]), float(disagreement["b"])
+    ideal_a = max(p["a"] for p in pareto)
+    ideal_b = max(p["b"] for p in pareto)
+    gains = {"a": point["a"] - d_a, "b": point["b"] - d_b}
+    span_a = max(1e-12, ideal_a - d_a)
+    span_b = max(1e-12, ideal_b - d_b)
+    return {
+        "method": method,
+        "point": {"a": round(point["a"], 6), "b": round(point["b"], 6)},
+        "disagreement": {"a": d_a, "b": d_b},
+        "gains": gains,
+        "product": gains["a"] * gains["b"],
+        "ratios": {"a": gains["a"] / span_a, "b": gains["b"] / span_b},
+        "ideal": {"a": ideal_a, "b": ideal_b},
+        "onFrontier": any(
+            abs(p["a"] - point["a"]) < 1e-9 and abs(p["b"] - point["b"]) < 1e-9 for p in pareto
+        ),
+    }
+
+
+def nash_bargaining(frontier, disagreement):
+    """Nash solution: maximise the product of gains over the frontier."""
+    pareto = pareto_frontier(frontier)
+    if not pareto:
+        return None
+    d_a, d_b = float(disagreement["a"]), float(disagreement["b"])
+    best = None
+
+    def consider(point):
+        nonlocal best
+        ga = point["a"] - d_a
+        gb = point["b"] - d_b
+        if ga <= 0 or gb <= 0:
+            return
+        product = ga * gb
+        if (
+            best is None
+            or product > best["product"] + 1e-12
+            or (abs(product - best["product"]) <= 1e-12 and point["b"] > best["point"]["b"])
+        ):
+            best = {"point": {"a": point["a"], "b": point["b"]}, "product": product}
+
+    for point in pareto:
+        consider(point)
+    for i in range(1, len(pareto)):
+        p, q = pareto[i - 1], pareto[i]
+        da, db = p["a"] - d_a, p["b"] - d_b
+        ea, eb = q["a"] - d_a, q["b"] - d_b
+        quadratic = (ea - da) * (eb - db)
+        linear = da * (eb - db) + db * (ea - da)
+        if abs(quadratic) < 1e-12:
+            continue
+        t = -linear / (2 * quadratic)
+        if 0 < t < 1:
+            consider({"a": da + t * (ea - da) + d_a, "b": db + t * (eb - db) + d_b})
+    if best is None:
+        return None
+    return _bargain_result("nash", best["point"], disagreement, pareto)
+
+
+def kalai_smorodinsky(frontier, disagreement):
+    """Kalai-Smorodinsky: equalise ideal-gain fractions on the frontier."""
+    pareto = pareto_frontier(frontier)
+    if not pareto:
+        return None
+    d_a, d_b = float(disagreement["a"]), float(disagreement["b"])
+    ideal_a = max(p["a"] for p in pareto)
+    ideal_b = max(p["b"] for p in pareto)
+    span_a = ideal_a - d_a
+    span_b = ideal_b - d_b
+    if span_a <= 1e-12 or span_b <= 1e-12:
+        return None
+    for i in range(1, len(pareto)):
+        p, q = pareto[i - 1], pareto[i]
+        delta_a = q["a"] - p["a"]
+        delta_b = q["b"] - p["b"]
+        det = span_a * -delta_b - span_b * -delta_a
+        if abs(det) < 1e-12:
+            continue
+        rhs_a = p["a"] - d_a
+        rhs_b = p["b"] - d_b
+        s = (rhs_a * -delta_b - rhs_b * -delta_a) / det
+        t = (span_a * rhs_b - span_b * rhs_a) / det
+        if s > 0 and s <= 1 + 1e-9 and t >= -1e-9 and t <= 1 + 1e-9:
+            point = {"a": d_a + s * span_a, "b": d_b + s * span_b}
+            return _bargain_result("kalai-smorodinsky", point, disagreement, pareto)
+    return None
+
+
 def richardson_system(alpha, beta, k, l, g, h):
     """Linear arms-race system; stable iff det(J) = alpha*beta - k*l > 0."""
     det = alpha * beta - k * l
@@ -264,6 +379,18 @@ class handler(BaseHTTPRequestHandler):
             except (TypeError, ValueError):
                 richardson_params[key] = default
         result["richardson"] = richardson_system(**richardson_params)
+        bargaining = data.get("bargaining")
+        if isinstance(bargaining, dict):
+            try:
+                frontier = bargaining.get("frontier") or []
+                disagreement = bargaining.get("disagreement") or {"a": 0, "b": 0}
+                result["bargaining"] = {
+                    "pareto": pareto_frontier(frontier),
+                    "nash": nash_bargaining(frontier, disagreement),
+                    "kalaiSmorodinsky": kalai_smorodinsky(frontier, disagreement),
+                }
+            except (TypeError, ValueError, KeyError, AttributeError) as exc:
+                result["bargaining"] = {"error": str(exc)}
         observations = data.get("observations")
         if isinstance(observations, dict):
             try:

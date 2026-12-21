@@ -1,4 +1,5 @@
 import type { Corridor, Hub, Scenario } from './types';
+import { ERA_SCENARIOS } from './eraScenarios';
 
 const hub = (
   id: string,
@@ -878,6 +879,7 @@ export const SCENARIOS: Scenario[] = [
     ],
     commodityBase: { grain: 20, textiles: 25, steel: 30, semiconductors: 100, energy: 45 },
   },
+  ...ERA_SCENARIOS,
 ];
 
 export const SCENARIO_BY_ID: Record<string, Scenario> = Object.fromEntries(

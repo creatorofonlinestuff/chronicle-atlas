@@ -35,6 +35,13 @@ import {
   hubLabel,
   type SupplyReport,
 } from '../sim/supplyTransport';
+import {
+  BARGAINING_EQUATIONS,
+  bargainingLeverage,
+  defaultTreatyTerms,
+  solveDiplomacyBargaining,
+} from '../sim/diplomacyBargaining';
+import { eraCampaignForScenario } from '../sim/eraCampaigns';
 import { mctsCommand, type CommanderReport } from '../sim/gameTheoryAi';
 import { buildStrategyTimeline, forkWhatIf } from '../sim/strategyTimeline';
 import { seedFromKey, type TimelineDiff } from '../sim/merkleTimeline';
@@ -109,7 +116,10 @@ export function GrandStrategy({
   const pendingName = POLICY_LEVERS.find((lever) => lever.id === pending)?.name;
   const hubName = (id: string) => scenario.hubs.find((hub) => hub.id === id)?.name ?? id;
 
-  const battlefield = useMemo(() => battlefieldFromHubs(scenario.hubs, 8, 8), [scenario.hubs]);
+  const battlefield = useMemo(
+    () => battlefieldFromHubs(scenario.hubs, 8, 8, 140 * (eraCampaignForScenario(scenario.id)?.terrainFriction.road ?? 1)),
+    [scenario.hubs, scenario.id],
+  );
   const attrition = useMemo(() => {
     const cells = battlefield.rows * battlefield.cols;
     const source = new Float64Array(cells).fill(0.06 + state.policies.granary * 0.03);
@@ -160,6 +170,32 @@ export function GrandStrategy({
   const meanCost =
     supply.result.sectorCost.filter((value) => value > 0).reduce((sum, value) => sum + value, 0) /
     Math.max(1, supply.result.sectorCost.filter((value) => value > 0).length);
+  const leverage = useMemo(() => bargainingLeverage({ lanchester: attrition, supply }), [attrition, supply]);
+  const treaty = useMemo(() => {
+    const sourceFactions =
+      scenario.factions.length >= 2
+        ? scenario.factions
+        : [
+            { id: 'court', name: 'The Court', color: '#6B1D2F', neighbors: [] as string[] },
+            { id: 'frontier', name: 'The Frontier', color: '#B45309', neighbors: [] as string[] },
+          ];
+    const delivered = supply.result.colSums.reduce((sum, value) => sum + value, 0);
+    const strengths = sourceFactions.map((faction, index) => ({
+      id: faction.id,
+      name: faction.name,
+      military: Math.max(1, (attritionLast.attacker + attritionLast.defender) * (0.5 + 0.2 * index)),
+      supply: Math.min(1, delivered / Math.max(1, supply.result.totalDemand)),
+      casualties: index === 0 ? attrition.invariants.attackerLosses : attrition.invariants.defenderLosses,
+      resolve: Math.max(0.05, 1 - state.psi),
+      wealth: 40 + index * 12,
+    }));
+    return solveDiplomacyBargaining({
+      factions: strengths,
+      terms: defaultTreatyTerms(strengths),
+      leverage,
+      method: 'kalai-smorodinsky',
+    });
+  }, [scenario.factions, attritionLast, attrition, supply, leverage, state.psi]);
 
   return (
     <TooltipProvider>
@@ -563,6 +599,49 @@ export function GrandStrategy({
                 <p className="muted small">
                   {recon.accepted} accepted · {recon.gated} gated · decoy posterior {pct(reconState.decoyProbability)} ·{' '}
                   <code>{RECON_EQUATIONS.gate}</code>
+                </p>
+              </CardContent>
+            </Card>
+
+            <Card className="strategy-card">
+              <CardHeader>
+                <CardTitle>
+                  <Handshake size={12} strokeWidth={1.8} aria-hidden /> Treaty desk
+                </CardTitle>
+                <Badge variant={treaty.recommended?.stable ? 'pos' : 'neg'}>
+                  {treaty.recommended?.stable ? 'stable' : 'fragile'}
+                </Badge>
+              </CardHeader>
+              <CardContent>
+                <p className="muted small">
+                  {treaty.evaluated} coalitions · KS{' '}
+                  {treaty.kalaiSmorodinsky
+                    ? `${treaty.kalaiSmorodinsky.point.a.toFixed(1)} / ${treaty.kalaiSmorodinsky.point.b.toFixed(1)}`
+                    : 'no agreement'}{' '}
+                  · Nash{' '}
+                  {treaty.nash
+                    ? `${treaty.nash.point.a.toFixed(1)} / ${treaty.nash.point.b.toFixed(1)}`
+                    : 'no agreement'}
+                </p>
+                <div className="strategy-invariants">
+                  {treaty.outcomes.slice(0, 4).map((outcome) => (
+                    <Tooltip
+                      key={outcome.members.join('+')}
+                      label={
+                        outcome.defectors.length
+                          ? `Defectors: ${outcome.defectors.join(', ')}`
+                          : 'Every signatory clears its threshold'
+                      }
+                    >
+                      <Badge variant={outcome.stable ? 'pos' : 'neg'}>
+                        {outcome.members.length}-power {outcome.stable ? 'stable' : `${outcome.defectors.length} defect`}
+                      </Badge>
+                    </Tooltip>
+                  ))}
+                </div>
+                <p className="muted small">
+                  Asymmetry {leverage.casualtyAsymmetry.toFixed(2)} · supply {pct(leverage.supplySatisfaction)} ·
+                  bottlenecks {leverage.bottlenecks} · <code>{BARGAINING_EQUATIONS.kalai}</code>
                 </p>
               </CardContent>
             </Card>

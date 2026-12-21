@@ -129,6 +129,15 @@ await audit('desktop-1440x900', desktop, [
     },
   },
   {
+    name: 'treaty-desk',
+    run: async (page) => {
+      await page
+        .getByText('Treaty desk')
+        .evaluate((element) => element.closest('.ui-card')?.scrollIntoView({ block: 'center' }));
+      await page.getByText(/Asymmetry/).waitFor();
+    },
+  },
+  {
     name: 'campaign-builder',
     run: async (page) => {
       await page.getByRole('button', { name: /Open campaign sandbox/ }).click();
@@ -164,6 +173,20 @@ await audit('desktop-1440x900', desktop, [
     },
   },
   { name: 'split-closed', run: async (page) => page.getByRole('button', { name: 'Close split comparator' }).click() },
+  {
+    name: 'era-switcher',
+    run: async (page) => {
+      await page.getByRole('button', { name: 'Era & Timeline' }).click();
+      await page.getByText('Multi-era campaigns').waitFor();
+    },
+  },
+  {
+    name: 'era-switched',
+    run: async (page) => {
+      await page.getByRole('button', { name: 'Enter campaign' }).first().click();
+      await page.locator('.ui-sheet').waitFor({ state: 'detached' });
+    },
+  },
 ]);
 
 await audit('mobile-390x844', mobile, [
@@ -220,6 +243,20 @@ await audit('mobile-390x844', mobile, [
   {
     name: 'grand-strategy-closed',
     run: async (page) => page.getByRole('button', { name: 'Close grand strategy' }).click(),
+  },
+  {
+    name: 'era-switcher',
+    run: async (page) => {
+      await page.getByRole('button', { name: 'Era & Timeline' }).click();
+      await page.getByText('Multi-era campaigns').waitFor();
+    },
+  },
+  {
+    name: 'era-switched',
+    run: async (page) => {
+      await page.getByRole('button', { name: 'Enter campaign' }).first().click();
+      await page.locator('.ui-sheet').waitFor({ state: 'detached' });
+    },
   },
 ]);
 

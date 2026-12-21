@@ -6377,3 +6377,56 @@ select:focus-visible {
     grid-column: 1 / -1;
   }
 }
+
+/* ============================================================
+   Level 9 - multi-era campaign switcher
+   ============================================================ */
+
+.era-campaigns {
+  display: grid;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+
+.era-campaign {
+  display: grid;
+  gap: 6px;
+  border: 1px solid var(--line);
+  background: var(--paper);
+  padding: 8px 10px;
+}
+
+.era-campaign.active {
+  border-color: var(--burgundy);
+  box-shadow: inset 2px 0 0 var(--burgundy);
+}
+
+.era-campaign-head {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+}
+
+.era-campaign-head h4 {
+  margin: 0;
+  font-family: var(--serif);
+  font-size: 12px;
+  letter-spacing: 0.02em;
+}
+
+.era-campaign-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.era-campaign-friction {
+  font-family: var(--mono);
+  font-size: 8px;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+}
+
+.era-campaign .secondary-button {
+  justify-self: start;
+}

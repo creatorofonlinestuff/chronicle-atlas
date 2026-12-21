@@ -12,10 +12,10 @@ Chronicle · Atlas - a zero-login, local-first counterfactual cartography studio
 npm install
 npm run dev        # Vite dev server
 npm run typecheck  # tsc --noEmit
-npm test           # Vitest (405 tests)
+npm test           # Vitest (434 tests)
 npm run build      # typecheck + vite build + copy MapLibre worker
 npm run preview    # serve dist at http://localhost:4173
-npm run test:py    # python -m pytest tests/python -q (67 tests)
+npm run test:py    # python -m pytest tests/python -q (75 tests)
 npm run test:go    # go test ./go-tests/... (34 tests; needs Go)
 npm run test:rust  # cargo test --manifest-path rust-timeline/Cargo.toml (9 tests; needs Rust)
 ```
@@ -29,7 +29,7 @@ Always run `npm run typecheck` and `npm test` before claiming a front-end change
 - `POST /api/go/hydro-rail-flow` - Dinic max flow (`api/go/hydro-rail-flow.go`, handler `HydroRailFlow`).
 - `POST /api/go/level4-models` - Group A spatial models (`api/go/level4-models.go`, handler `Level4Engine`).
 - `POST /api/py/counterfactual` - elasticity/causal chain + Sinkhorn supply transport (`api/py/counterfactual.py`, class `handler`).
-- `POST /api/py/diplomacy_solver` - Nash/QRE solver (`api/py/diplomacy_solver.py`, class `handler`).
+- `POST /api/py/diplomacy_solver` - Nash/QRE/bargaining solver (`api/py/diplomacy_solver.py`, class `handler`).
 - `POST /api/py/level4_models` - Group B cliodynamics models (`api/py/level4_models.py`, class `handler`).
 - `POST /api/dispatch` - optional AI dispatch oracle with archive fallback (`api/dispatch.ts`).
 
@@ -79,7 +79,7 @@ Verify locally first with `npm run build; npm run preview` (http://localhost:417
 
 ## Current test tallies
 
-Vitest 405, pytest 67, Go 34, Rust 9. Go and Rust need toolchains that are not installed here, so Vitest and pytest are the locally verifiable gates.
+Vitest 434, pytest 75, Go 34, Rust 9. Go and Rust need toolchains that are not installed here, so Vitest and pytest are the locally verifiable gates.
 
 ## Level 7 additions
 
@@ -97,3 +97,9 @@ Vitest 405, pytest 67, Go 34, Rust 9. Go and Rust need toolchains that are not i
 - **Kalman reconnaissance** (`src/sim/reconKalman.ts`) - 4D constant-velocity filter with Joseph-form updates, chi-square confidence ellipses, Mahalanobis gating and Bayesian decoy posteriors. Recon actions (`applyReconAction`) and archival folios (`fuseArchivalSource`) feed the same session.
 - **Scenario packs** (`src/sim/scenarioCodec.ts`) - Elias-Fano coded hub indices, varint fields and a binary Merkle-DAG root; packs are canonicalised and capped at 3 KB. `ScenarioBuilder` edits forces, depots and victory conditions and exports/imports share codes.
 - **Map and panel wiring** - `MapWorkspace` draws OT supply flow lines, the recon confidence ellipse and sandbox depot markers; the Layers popover toggles Supply/Recon. `GrandStrategy` gained a Logistics tab (transport table, alerts, recon actions, sandbox entry), `SourceDrawer` can fuse a folio into the recon estimate, and `ArchiveSheet` forwards that callback.
+
+## Level 9 additions
+
+- **Diplomacy bargaining** (`src/sim/diplomacyBargaining.ts`) - Nash and Kalai-Smorodinsky solutions over a Pareto frontier, plus a coalition solver with defection thresholds fed by live Lanchester casualty asymmetry, Sinkhorn bottlenecks and grand-strategy resolve. Mirrored in `api/py/diplomacy_solver.py` (`pareto_frontier`, `nash_bargaining`, `kalai_smorodinsky`; optional `bargaining` field on the existing route). The GrandStrategy Logistics tab shows the treaty desk.
+- **Multi-era campaigns** (`src/data/eraScenarios.ts`, `src/sim/eraCampaigns.ts`) - three complete scenarios (1560s Mughal-Rajput, 1760s Deccan-Maratha, 1914 rail mobilization) with distinct terrain-friction tensors, supply-capacity multipliers and archival corpora. They are registered in `SCENARIOS`; the Era & Timeline sheet switches between them and `supplyReport` receives the era friction/capacity.
+- **Blueprint 06** - `docs/modules/06-diplomacy-and-multi-era.md` documents the contracts, equations, code and invariants for both modules.

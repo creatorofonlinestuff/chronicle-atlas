@@ -14,7 +14,7 @@
  * `sinkhorn_transport`; keep the two in step.
  */
 
-import type { Corridor, Hub, HubKind, Scenario } from '../data/types';
+import type { Corridor, CorridorMode, Hub, HubKind, Scenario } from '../data/types';
 import { haversineKm } from '../lib/geo';
 
 export interface TransportProblem {
@@ -325,8 +325,16 @@ export interface ScenarioSupplyProblem {
 const DEFAULT_DEPOT_KINDS: HubKind[] = ['capital', 'port'];
 const DEFAULT_SECTOR_KINDS: HubKind[] = ['fort', 'city', 'shrine'];
 
-export function corridorEdgeCost(corridor: Corridor, raided: boolean): number {
-  const base = corridor.lengthKm / Math.max(1, corridor.capacity) + corridor.tariff * 40 + 1;
+/** Terrain friction per corridor mode and a global capacity multiplier. */
+export interface TerrainOptions {
+  modeFriction?: Partial<Record<CorridorMode, number>>;
+  capacityScale?: number;
+}
+
+export function corridorEdgeCost(corridor: Corridor, raided: boolean, terrain: TerrainOptions = {}): number {
+  const friction = Math.max(0.05, terrain.modeFriction?.[corridor.mode] ?? 1);
+  const capacity = Math.max(1, corridor.capacity * Math.max(0.05, terrain.capacityScale ?? 1));
+  const base = (corridor.lengthKm / capacity) * friction + corridor.tariff * 40 + 1;
   return raided ? base * 2.5 + 30 : base;
 }
 
@@ -336,6 +344,7 @@ export function shortestSupplyPath(
   fromId: string,
   toId: string,
   raided: Set<string> = new Set(),
+  terrain: TerrainOptions = {},
 ): string[] {
   if (fromId === toId) return [fromId];
   const hubIds = new Set(scenario.hubs.map((hub) => hub.id));
@@ -343,7 +352,7 @@ export function shortestSupplyPath(
   const adjacency = new Map<string, { to: string; cost: number }[]>();
   for (const corridor of scenario.corridors) {
     if (!hubIds.has(corridor.from) || !hubIds.has(corridor.to) || corridor.from === corridor.to) continue;
-    const cost = corridorEdgeCost(corridor, raided.has(corridor.id));
+    const cost = corridorEdgeCost(corridor, raided.has(corridor.id), terrain);
     if (!adjacency.has(corridor.from)) adjacency.set(corridor.from, []);
     if (!adjacency.has(corridor.to)) adjacency.set(corridor.to, []);
     adjacency.get(corridor.from)?.push({ to: corridor.to, cost });
@@ -383,6 +392,12 @@ export function shortestSupplyPath(
   return path.reverse();
 }
 
+export interface SupplyProblemOptions extends TerrainOptions {
+  depotKinds?: HubKind[];
+  sectorKinds?: HubKind[];
+  raidedCorridors?: Iterable<string>;
+}
+
 /**
  * Build a depot/sector transport problem from a scenario: capitals and ports
  * are depots, forts/cities/shrines are sectors, and corridor distance over
@@ -390,11 +405,7 @@ export function shortestSupplyPath(
  */
 export function supplyProblemFromScenario(
   scenario: Scenario,
-  options: {
-    depotKinds?: HubKind[];
-    sectorKinds?: HubKind[];
-    raidedCorridors?: Iterable<string>;
-  } = {},
+  options: SupplyProblemOptions = {},
 ): ScenarioSupplyProblem {
   const depotKinds = options.depotKinds ?? DEFAULT_DEPOT_KINDS;
   const sectorKinds = options.sectorKinds ?? DEFAULT_SECTOR_KINDS;
@@ -408,7 +419,7 @@ export function supplyProblemFromScenario(
 
   const cost = depots.map((depot) =>
     sectors.map((sector) => {
-      const path = shortestSupplyPath(scenario, depot.id, sector.id, raided);
+      const path = shortestSupplyPath(scenario, depot.id, sector.id, raided, options);
       if (path.length < 2) return haversineKm(depot, sector) * 0.25 + 400;
       let total = 0;
       for (let i = 0; i + 1 < path.length; i++) {
@@ -417,7 +428,7 @@ export function supplyProblemFromScenario(
         const corridor = scenario.corridors.find(
           (item) => (item.from === from && item.to === to) || (item.from === to && item.to === from),
         );
-        if (corridor) total += corridorEdgeCost(corridor, raided.has(corridor.id));
+        if (corridor) total += corridorEdgeCost(corridor, raided.has(corridor.id), options);
       }
       return total;
     }),
@@ -441,6 +452,7 @@ export function planSupplyFlows(
   depotIds: string[],
   sectorIds: string[],
   raided: Set<string> = new Set(),
+  terrain: TerrainOptions = {},
 ): SupplyFlow[] {
   const corridorByPair = new Map<string, Corridor>();
   for (const corridor of scenario.corridors) {
@@ -451,7 +463,7 @@ export function planSupplyFlows(
   result.plan.forEach((row, i) => {
     row.forEach((volume, j) => {
       if (volume <= 1e-6) return;
-      const path = shortestSupplyPath(scenario, depotIds[i], sectorIds[j], raided);
+      const path = shortestSupplyPath(scenario, depotIds[i], sectorIds[j], raided, terrain);
       for (let step = 0; step + 1 < path.length; step++) {
         const corridor = corridorByPair.get(`${path[step]}|${path[step + 1]}`);
         if (!corridor) continue;
@@ -471,10 +483,7 @@ export function planSupplyFlows(
   return [...volumes.values()].sort((a, b) => b.volume - a.volume || a.corridorId.localeCompare(b.corridorId));
 }
 
-export interface SupplyReportOptions {
-  depotKinds?: HubKind[];
-  sectorKinds?: HubKind[];
-  raidedCorridors?: Iterable<string>;
+export interface SupplyReportOptions extends SupplyProblemOptions {
   relaxation?: number;
 }
 
@@ -496,7 +505,7 @@ export function supplyReport(scenario: Scenario, options: SupplyReportOptions = 
     depotIds,
     sectorIds,
     alerts: supplyAlerts(result),
-    flows: planSupplyFlows(scenario, result, depotIds, sectorIds, raided),
+    flows: planSupplyFlows(scenario, result, depotIds, sectorIds, raided, options),
   };
 }
 

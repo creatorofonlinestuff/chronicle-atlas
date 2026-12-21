@@ -1,7 +1,9 @@
-import { GitBranch, Hourglass, Newspaper, TrendingUp } from 'lucide-react';
+import { GitBranch, Hourglass, Landmark, Newspaper, TrendingUp } from 'lucide-react';
 import type { DecisionChoice, EventPin, Scenario } from '../data/types';
 import type { ReplayDiagnostics } from '../sim/replay';
+import { eraFrictionLabel, type EraCampaign } from '../sim/eraCampaigns';
 import { TimelineScrubber } from './TimelineScrubber';
+import { Badge } from './ui/badge';
 import { Sheet, SheetContent } from './ui/sheet';
 
 interface EraSheetProps {
@@ -12,6 +14,9 @@ interface EraSheetProps {
   speed: number;
   choices: DecisionChoice[];
   diagnostics: ReplayDiagnostics;
+  eras: EraCampaign[];
+  activeEraId: string | null;
+  onEnterEra: (id: string) => void;
   onYear: (year: number) => void;
   onTogglePlay: () => void;
   onSpeed: (speed: number) => void;
@@ -57,6 +62,32 @@ export function EraSheet(props: EraSheetProps) {
           <button type="button" className="secondary-button" onClick={props.onDispatch}>
             <Newspaper size={12} strokeWidth={1.8} aria-hidden /> Dispatch
           </button>
+        </div>
+
+        <h3 className="section-title">
+          <Landmark size={11} strokeWidth={1.8} aria-hidden /> Multi-era campaigns
+        </h3>
+        <div className="era-campaigns">
+          {props.eras.map((campaign) => (
+            <article
+              key={campaign.id}
+              className={`era-campaign ${campaign.id === props.activeEraId ? 'active' : ''}`}
+            >
+              <header className="era-campaign-head">
+                <span className="kicker">{campaign.era}</span>
+                <h4>{campaign.title}</h4>
+              </header>
+              <p className="muted small">{campaign.blurb}</p>
+              <div className="era-campaign-meta">
+                <Badge variant="outline">supply ×{campaign.supplyCapacity.toFixed(2)}</Badge>
+                <Badge variant="outline">{campaign.corpusLabel}</Badge>
+              </div>
+              <code className="era-campaign-friction">{eraFrictionLabel(campaign)}</code>
+              <button type="button" className="secondary-button" onClick={() => props.onEnterEra(campaign.id)}>
+                {campaign.id === props.activeEraId ? 'Return to campaign' : 'Enter campaign'}
+              </button>
+            </article>
+          ))}
         </div>
 
         <h3 className="section-title">

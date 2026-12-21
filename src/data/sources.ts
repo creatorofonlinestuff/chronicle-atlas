@@ -202,6 +202,135 @@ export const ARCHIVAL_SOURCES: ArchivalSource[] = [
       'Every hub, corridor and figure in this timeline is invented or user-drawn. The simulator holds no historical claim; only the mechanics of the models are real.',
     context: 'Simulation figures are fictional and should never be read as historical statistics.',
   },
+  {
+    id: 'em-src-ain',
+    scenarioId: 'era-mughal-1560',
+    kind: 'primary',
+    year: 1595,
+    title: 'The mansabdars of the Rajputana road',
+    citation: 'Abul Fazl, Ain-i-Akbari (c. 1595) and Akbarnama',
+    excerpt:
+      'The imperial registers list Rajput commanders alongside Central Asian nobles, each with a rank, a horse contingent and a jagir. Forts at Amber, Ajmer and Gwalior appear as posts on a single revenue and courier circuit rather than as separate frontiers.',
+    context: 'Administrative integration followed military success; the registers record service, not sovereignty.',
+  },
+  {
+    id: 'em-src-chittor',
+    scenarioId: 'era-mughal-1560',
+    kind: 'ledger',
+    year: 1568,
+    title: 'Stores for a hill siege',
+    citation: 'Akbarnama campaign accounts; Jadunath Sarkar, A History of Jaipur (1984)',
+    excerpt:
+      'The siege ledgers count powder, shot, grain and sappers by the week. Mines and batteries consume more of the train than the marching army, and the valley below the fort is stripped to feed it.',
+    context: 'Gunpowder sieges were logistics problems as much as engineering ones.',
+  },
+  {
+    id: 'em-src-debate',
+    scenarioId: 'era-mughal-1560',
+    kind: 'debate',
+    year: 1990,
+    title: 'Alliance or subjugation?',
+    citation: 'Dirk Kolff, Naukar, Rajput and Sepoy (1990); Norman Ziegler on Rajput courts',
+    excerpt:
+      'One reading stresses negotiated service: Rajput houses kept their rituals and domains while supplying troops. Another stresses coercion and the slow loss of independent war-making. The evidence of marriage alliances is read differently by each.',
+    context: 'This affects how the Amber alliance should be priced against a siege option.',
+    positions: [
+      {
+        school: 'Negotiated service',
+        claim: 'Rajput houses bargained their way into imperial service and kept domestic authority.',
+      },
+      {
+        school: 'Coercive incorporation',
+        claim: 'Military pressure and revenue demands reduced independent Rajput power despite ceremonial concessions.',
+      },
+    ],
+  },
+  {
+    id: 'dc-src-daptar',
+    scenarioId: 'era-deccan-1760',
+    kind: 'ledger',
+    year: 1761,
+    title: 'The ledger of the northern march',
+    citation: 'Peshwa Daftar correspondence, Pune Archives, 1760-61; Seema Alavi, The Eighteenth Century in India (2008)',
+    excerpt:
+      'The accounts book horse, grain, fodder and advances to sardars as the grand army moves north. Remittances from Deccan mahals are pledged against future revenue, while the Pune pay office records a growing shortfall between the march and the monsoon harvest.',
+    context: 'The military disaster is visible in the accounts before it is visible on the battlefield.',
+  },
+  {
+    id: 'dc-src-bakhar',
+    scenarioId: 'era-deccan-1760',
+    kind: 'primary',
+    year: 1767,
+    title: 'Rights on the Godavari ghats',
+    citation: 'Bhausahebanchi Bakhar; Stewart Gordon, The Marathas (1993)',
+    excerpt:
+      'The bakhar describes revenue rights, ghat transit dues and village-level claims as the substance of Deccan politics. A confederacy is a set of households with shares rather than a single treasury, and each household weighs a campaign against its own books.',
+    context: 'This explains why coalition members defect when their share of the cost is not matched by the treaty.',
+  },
+  {
+    id: 'dc-src-debate',
+    scenarioId: 'era-deccan-1760',
+    kind: 'debate',
+    year: 2000,
+    title: 'Fiscal machine or balanced confederacy?',
+    citation: 'Stewart Gordon, The Marathas (1993); André Wink, Land and Sovereignty in India (1986)',
+    excerpt:
+      'Does the Maratha state look like a revenue-collecting machine, or like a layered set of courts united by ritual and shares? The answer decides whether Panipat was a treasury collapse or a leadership failure.',
+    context: 'The interpretation shapes how much weight to give supply and pay in the northern expedition.',
+    positions: [
+      {
+        school: 'Fiscal machine',
+        claim: 'Revenue contracts and pay offices made the confederacy a functioning state whose books explain its choices.',
+      },
+      {
+        school: 'Shared sovereignty',
+        claim: 'Overlapping claims and household shares, not a single budget, defined Maratha politics.',
+      },
+    ],
+  },
+  {
+    id: 'rl-src-timetable',
+    scenarioId: 'era-rail-1914',
+    kind: 'primary',
+    year: 1914,
+    title: 'The timetable before the guns',
+    citation: 'French Plan XVII mobilization schedules; Hew Strachan, The First World War (2001)',
+    excerpt:
+      'Mobilization tables assign each corps a sequence of trains, each with a loading station, a route and an unloading station. The plan is a railway document first: altering the frontier it aims at means altering hundreds of train paths.',
+    context: 'The rigidity of the timetable shaped the political crisis as much as the military plan.',
+  },
+  {
+    id: 'rl-src-verdun',
+    scenarioId: 'era-rail-1914',
+    kind: 'ledger',
+    year: 1916,
+    title: 'Shell and coal at Verdun',
+    citation: 'Service historique de la Défense railway records; David Stevenson, Cataclysm (2004)',
+    excerpt:
+      'The rail logs show coal, shell and ration trains competing for the same narrow corridor. Road convoys make up the deficit, but every truck is a horse and a driver removed from another sector.',
+    context: 'A fortress battle became a supply-corridor contest.',
+  },
+  {
+    id: 'rl-src-debate',
+    scenarioId: 'era-rail-1914',
+    kind: 'debate',
+    year: 2004,
+    title: 'Railways as cause or conduit?',
+    citation: 'A. J. P. Taylor, War by Timetable (1969); Hew Strachan, The First World War (2001)',
+    excerpt:
+      'Taylor’s essay argues that mobilization schedules made the crisis irreversible. Strachan and others reply that railways enabled the scale of war but did not dictate the political choices. The debate changes how speed should be priced against depot depth.',
+    context: 'A fast mobilization buys ground but spends the shell reserve that a defensive concentration would keep.',
+    positions: [
+      {
+        school: 'Timetable determinism',
+        claim: 'Once mobilization began, the schedule compelled escalation and narrowed diplomatic options.',
+      },
+      {
+        school: 'Political primacy',
+        claim: 'Railways were a conduit for decisions made by governments; the timetable did not make the war.',
+      },
+    ],
+  },
 ];
 
 export function sourcesForScenario(scenarioId: string): ArchivalSource[] {

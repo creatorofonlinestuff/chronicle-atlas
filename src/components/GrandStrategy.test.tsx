@@ -55,4 +55,12 @@ describe('GrandStrategy analysis', () => {
     expect(screen.getByText(/What-if head/)).toBeInTheDocument();
     expect(screen.getByText(/Common ancestor/)).toBeInTheDocument();
   });
+
+  it('shows the logistics and treaty desk', () => {
+    renderStrategy();
+    fireEvent.mouseDown(screen.getByRole('tab', { name: 'Logistics' }));
+    expect(screen.getByText('Sinkhorn supply transport')).toBeInTheDocument();
+    expect(screen.getByText('Treaty desk')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Signal intercept' })).toBeInTheDocument();
+  });
 });

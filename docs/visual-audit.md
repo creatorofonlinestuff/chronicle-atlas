@@ -127,3 +127,13 @@ Captured with `scripts/visual-audit.mjs` (Playwright, Chromium) at `1440x900` an
 - `desktop-1440x900-21-theater-overlays.png` - the map with OT supply flow lines (gold dashes), the 95% recon confidence ellipse around the estimate and depot markers. This is the first capture in which the WebGL overlay layers are visible; earlier dev-server captures had a blank canvas because the MapLibre worker is only copied into `dist`.
 - `desktop-1440x900-22-split-merkle.png` - Split A/B comparator with the Merkle branch card.
 - `mobile-390x844-12-grand-strategy-logistics.png` - mobile Logistics tab: full-width drawer with one-column controls.
+
+## 2026-12-21 - Level 9 captures: treaty bargaining and multi-era switcher
+
+Captured with `scripts/visual-audit.mjs` (Playwright, Chromium) against the production preview at `1440x900` and `390x844`; the audit closed with **AUDIT CLEAN: no console or page errors**.
+
+- `desktop-1440x900-18-treaty-desk.png` - Grand Strategy Logistics tab scrolled to the treaty desk: Kalai-Smorodinsky and Nash solutions, 57 enumerated coalitions, stable-coalition badges, the asymmetry/supply/bottleneck readout and the KS equation.
+- `desktop-1440x900-25-era-switcher.png` - Era & Timeline sheet with the three multi-era cards: Mughal-Rajput 1560s (supply ×0.85), Deccan-Maratha 1760s (×0.72) and Continental Rail 1914 (×1.35), each with its corpus label and terrain-friction tensor.
+- `desktop-1440x900-26-era-switched.png` - after entering the Mughal-Rajput campaign: masthead title, 1556-1580 range, year 1560, the new hub network, depot markers, OT supply flow lines and the Kalman confidence ellipse.
+- `mobile-390x844-14-era-switcher.png` / `15-era-switched.png` - the same switcher and switch at 390x844.
+- This pass ran against the production preview so the MapLibre worker and WebGL overlay layers render; earlier flat captures were taken against the dev server where the worker is absent.

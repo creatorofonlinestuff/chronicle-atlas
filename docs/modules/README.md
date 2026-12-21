@@ -9,6 +9,7 @@ Code-complete engineering blueprints for the simulation, graph, retrieval and pe
 | 03 | [Merkle timeline & SplitComparator](./03-merkle-timeline-and-split-comparator.md) | `src/sim/merkleTimeline.ts`, `src/sim/strategyTimeline.ts`, `src/components/SplitComparator.tsx` | `merkleTimeline.test.ts`, `strategyTimeline.test.ts` | Rust/Wasm timeline crate (optional) |
 | 04 | [CSR theater graph & bitvectors](./04-csr-theater-graph-and-bitvectors.md) | `src/lib/graph/csrTheater.ts` | `csrTheater.test.ts` | Go max-flow engine (optional) |
 | 05 | [PQ/SimHash archive & IndexedDB](./05-pq-simhash-archival-search-and-idb.md) | `src/lib/semanticIndex.ts`, `src/lib/sync/campaignStore.ts`, `src/lib/sync/strategyCampaign.ts` | `semanticIndex.test.ts`, `campaignStore.test.ts`, `strategyCampaign.test.ts` | - |
+| 06 | [Diplomacy bargaining & multi-era campaigns](./06-diplomacy-and-multi-era.md) | `src/sim/diplomacyBargaining.ts`, `src/sim/eraCampaigns.ts`, `src/data/eraScenarios.ts` | `diplomacyBargaining.test.ts`, `eraCampaigns.test.ts`, `eraScenarios.test.ts` | `api/py/diplomacy_solver.py` (Nash/KS bargaining) |
 
 ## Conventions
 
