@@ -6,9 +6,15 @@ import type { Corridor, Decision, DecisionChoice, Hub, Scenario, SimState } from
 import { pointAlongLine } from '../lib/geo';
 import { ARCHIVAL_STYLE } from '../map/style';
 import type { IsochroneBand } from '../sim/replay';
-import { ellipsePolygon, type ConfidenceEllipse } from '../sim/reconKalman';
+import { type ConfidenceEllipse } from '../sim/reconKalman';
 import type { SupplyFlow } from '../sim/supplyTransport';
 import { bboxForHubs, voronoiGeoJSON, weightedVoronoi } from '../sim/voronoi';
+import {
+  epidemicFrontFeatures,
+  isochroneFeatures,
+  reconEllipseFeature,
+  supplyFlowFeatures,
+} from '../map/overlayData';
 
 export type SandboxMode = 'idle' | 'add-hub' | 'draw-corridor';
 
@@ -286,82 +292,37 @@ export function MapWorkspace(props: MapWorkspaceProps) {
   useEffect(() => {
     const map = refs.current.map;
     if (!map || !refs.current.loaded) return;
-    const hubById = new Map(scenario.hubs.map((h) => [h.id, h]));
-    const features = overlays.epidemic
-      ? (props.epidemic ?? []).flatMap((entry) => {
-          const hub = hubById.get(entry.hubId);
-          if (!hub) return [];
-          return [
-            {
-              type: 'Feature' as const,
-              properties: { hubId: entry.hubId, intensity: entry.intensity },
-              geometry: { type: 'Point' as const, coordinates: [hub.lon, hub.lat] },
-            },
-          ];
-        })
-      : [];
-    setSourceData(map, 'epidemic-front', { type: 'FeatureCollection', features });
+    const features = overlays.epidemic ? epidemicFrontFeatures(scenario.hubs, props.epidemic ?? []) : { type: 'FeatureCollection' as const, features: [] };
+    setSourceData(map, 'epidemic-front', features);
   }, [scenario, props.epidemic, overlays.epidemic, mapReady]);
 
   useEffect(() => {
     const map = refs.current.map;
     if (!map || !refs.current.loaded) return;
     const features = overlays.isochrones
-      ? (props.isochrones ?? []).flatMap((band) =>
-          band.rings.length === 0
-            ? []
-            : [
-                {
-                  type: 'Feature' as const,
-                  properties: { band: band.band, threshold: band.threshold },
-                  geometry: {
-                    type: 'MultiPolygon' as const,
-                    coordinates: band.rings.map((ring) => [ring]),
-                  },
-                },
-              ],
-        )
-      : [];
-    setSourceData(map, 'isochrones', { type: 'FeatureCollection', features });
+      ? isochroneFeatures(props.isochrones ?? [])
+      : { type: 'FeatureCollection' as const, features: [] };
+    setSourceData(map, 'isochrones', features);
   }, [props.isochrones, overlays.isochrones, mapReady]);
 
   useEffect(() => {
     const map = refs.current.map;
     if (!map || !refs.current.loaded) return;
-    const hubById = new Map(scenario.hubs.map((hub) => [hub.id, hub]));
     const features =
       overlays.supply === false
-        ? []
-        : (props.supplyFlows ?? []).flatMap((flow) => {
-            const from = hubById.get(flow.from);
-            const to = hubById.get(flow.to);
-            if (!from || !to) return [];
-            return [
-              {
-                type: 'Feature' as const,
-                properties: { volume: flow.volume, corridorId: flow.corridorId },
-                geometry: { type: 'LineString' as const, coordinates: [[from.lon, from.lat], [to.lon, to.lat]] },
-              },
-            ];
-          });
-    setSourceData(map, 'supply-flows', { type: 'FeatureCollection', features });
+        ? { type: 'FeatureCollection' as const, features: [] }
+        : supplyFlowFeatures(scenario.hubs, props.supplyFlows ?? []);
+    setSourceData(map, 'supply-flows', features);
   }, [scenario, props.supplyFlows, overlays.supply, mapReady]);
 
   useEffect(() => {
     const map = refs.current.map;
     if (!map || !refs.current.loaded) return;
-    const ellipse = props.reconEllipse;
-    const features =
-      overlays.recon === false || !ellipse
-        ? []
-        : [
-            {
-              type: 'Feature' as const,
-              properties: { area: ellipse.area, confidence: ellipse.confidence },
-              geometry: { type: 'Polygon' as const, coordinates: [ellipsePolygon(ellipse)] },
-            },
-          ];
-    setSourceData(map, 'recon-ellipse', { type: 'FeatureCollection', features });
+    const feature = overlays.recon === false ? null : reconEllipseFeature(props.reconEllipse);
+    setSourceData(map, 'recon-ellipse', {
+      type: 'FeatureCollection',
+      features: feature ? [feature] : [],
+    });
   }, [props.reconEllipse, overlays.recon, mapReady]);
 
   useEffect(() => {

@@ -12,7 +12,7 @@ Chronicle · Atlas - a zero-login, local-first counterfactual cartography studio
 npm install
 npm run dev        # Vite dev server
 npm run typecheck  # tsc --noEmit
-npm test           # Vitest (398 tests)
+npm test           # Vitest (405 tests)
 npm run build      # typecheck + vite build + copy MapLibre worker
 npm run preview    # serve dist at http://localhost:4173
 npm run test:py    # python -m pytest tests/python -q (67 tests)
@@ -73,9 +73,13 @@ Verify locally first with `npm run build; npm run preview` (http://localhost:417
 - `npm run build` also runs `scripts/copy-maplibre-worker.mjs`; the MapLibre worker must be copied into `dist` for the map to work in preview.
 - `npm run audit:visual` drives the Playwright capture script (`scripts/visual-audit.mjs`).
 
+## Module blueprints
+
+`docs/modules/` holds code-complete blueprints for the simulation, graph, retrieval and persistence cores; `docs/modules/README.md` indexes them. Every blueprint follows the same five sections: purpose and bandwidth problem, architecture and data flow, public contracts and governing equations, core reference implementation code, and failure modes plus test invariants. When a module's public contract or formula changes, update its blueprint in the same change.
+
 ## Current test tallies
 
-Vitest 398, pytest 67, Go 34, Rust 9. Go and Rust need toolchains that are not installed here, so Vitest and pytest are the locally verifiable gates.
+Vitest 405, pytest 67, Go 34, Rust 9. Go and Rust need toolchains that are not installed here, so Vitest and pytest are the locally verifiable gates.
 
 ## Level 7 additions
 

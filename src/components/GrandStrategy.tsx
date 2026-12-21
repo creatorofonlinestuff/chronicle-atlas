@@ -35,12 +35,8 @@ import {
   hubLabel,
   type SupplyReport,
 } from '../sim/supplyTransport';
-import {
-  buildStrategyTimeline,
-  forkWhatIf,
-  mctsCommand,
-  type CommanderReport,
-} from '../sim/gameTheoryAi';
+import { mctsCommand, type CommanderReport } from '../sim/gameTheoryAi';
+import { buildStrategyTimeline, forkWhatIf } from '../sim/strategyTimeline';
 import { seedFromKey, type TimelineDiff } from '../sim/merkleTimeline';
 import {
   MAX_POLICY_LEVEL,

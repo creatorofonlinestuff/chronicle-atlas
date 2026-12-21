@@ -1,11 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { SCENARIOS } from '../data/scenarios';
-import { initialStrategy, runDecades, type PolicyLever } from './strategy';
+import { initialStrategy, type PolicyLever } from './strategy';
 import {
-  buildStrategyTimeline,
   calibrateLogitLambda,
   commanderReward,
-  forkWhatIf,
   hawkDoveGame,
   logitChoice,
   logitQre,
@@ -154,36 +152,5 @@ describe('lambda calibration', () => {  it('recovers the maximum-likelihood boun
     expect(() => calibrateLogitLambda([1, 2], [1])).toThrow(/one count/);
     expect(() => calibrateLogitLambda([1, 2], [1, -1])).toThrow(/non-negative/);
     expect(() => calibrateLogitLambda([1, 2], [0, 0])).toThrow(/at least one/);
-  });
-});
-
-describe('strategy Merkle timeline', () => {
-  const history = runDecades(
-    initialStrategy(scenario),
-    ['naval', 'granary', null, 'alliance', 'tariff', 'debasement'],
-    scenario,
-  ).history;
-
-  it('commits a history deterministically with sub-2 KB turn deltas', () => {
-    const a = buildStrategyTimeline(history);
-    const b = buildStrategyTimeline(history);
-    expect(a.tip).toBe(b.tip);
-    expect(a.timeline.pathTo(a.tip)).toHaveLength(history.length + 1);
-    for (const delta of a.timeline.replay(a.tip)) {
-      expect(new TextEncoder().encode(JSON.stringify(delta)).length).toBeLessThan(2048);
-    }
-  });
-
-  it('forks deterministically and diffs against the main branch', () => {
-    const { timeline, tip } = buildStrategyTimeline(history);
-    const a = forkWhatIf(timeline, tip, 'what-if-seed', 3);
-    const b = forkWhatIf(timeline, tip, 'what-if-seed', 3);
-    const c = forkWhatIf(timeline, tip, 'another-seed', 3);
-    expect(a.head).toBe(b.head);
-    expect(c.head).not.toBe(a.head);
-    expect(a.diff.diverged).toBe(true);
-    expect(a.diff.commonAncestor).toBe(timeline.pathTo(tip)[history.length - 3].id);
-    expect(a.diff.bOnly).toHaveLength(3);
-    expect(a.timeline.branches().length).toBeGreaterThanOrEqual(2);
   });
 });
