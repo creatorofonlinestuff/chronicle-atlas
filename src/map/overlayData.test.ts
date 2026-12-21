@@ -2,8 +2,10 @@ import { describe, expect, it } from 'vitest';
 import { SCENARIOS } from '../data/scenarios';
 import { confidenceEllipse } from '../sim/reconKalman';
 import { diag } from '../sim/reconKalman';
+import { entropyGrid } from '../sim/particleFilter';
 import type { SupplyFlow } from '../sim/supplyTransport';
 import {
+  entropyHeatmapFeatures,
   epidemicFrontFeatures,
   isochroneFeatures,
   reconEllipseFeature,
@@ -95,5 +97,24 @@ describe('map overlay data', () => {
     expect(supplyFlowFeatures([], []).features).toEqual([]);
     expect(epidemicFrontFeatures([], []).features).toEqual([]);
     expect(isochroneFeatures([]).features).toEqual([]);
+    expect(entropyHeatmapFeatures([]).features).toEqual([]);
+  });
+
+  it('turns occupied entropy cells into closed heatmap squares', () => {
+    const particles = [
+      { lon: 70.1, lat: 20.1, weight: 0.5 },
+      { lon: 70.2, lat: 20.2, weight: 0.5 },
+    ];
+    const grid = entropyGrid(particles, { minLon: 70, maxLon: 71, minLat: 20, maxLat: 21 }, 2, 2);
+    const features = entropyHeatmapFeatures(grid.cells);
+    expect(features.features).toHaveLength(1);
+    const feature = features.features[0];
+    expect(feature.properties.probability).toBeCloseTo(1, 12);
+    expect(feature.properties.entropy).toBeCloseTo(0, 12);
+    expect(feature.geometry.type).toBe('Polygon');
+    if (feature.geometry.type !== 'Polygon') throw new Error('expected a polygon');
+    const ring = feature.geometry.coordinates[0];
+    expect(ring).toHaveLength(5);
+    expect(ring[0]).toEqual(ring[ring.length - 1]);
   });
 });

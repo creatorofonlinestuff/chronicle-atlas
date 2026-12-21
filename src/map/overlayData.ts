@@ -8,6 +8,7 @@
 
 import type { Hub } from '../data/types';
 import type { IsochroneBand } from '../sim/replay';
+import type { EntropyCell } from '../sim/particleFilter';
 import { ellipsePolygon, type ConfidenceEllipse } from '../sim/reconKalman';
 import type { SupplyFlow } from '../sim/supplyTransport';
 
@@ -104,6 +105,39 @@ export function isochroneFeatures(bands: IsochroneBand[]): OverlayCollection {
       type: 'Feature',
       properties: { band: band.band, threshold: band.threshold },
       geometry: { type: 'MultiPolygon', coordinates: band.rings.map((ring) => [ring]) },
+    });
+  }
+  return collection(features);
+}
+
+/**
+ * Shannon fog-of-war heatmap: one closed square per occupied entropy cell.
+ * Empty cells are skipped so the MapLibre source stays small.
+ */
+export function entropyHeatmapFeatures(cells: EntropyCell[]): OverlayCollection {
+  const features: OverlayFeature<PolygonGeometry>[] = [];
+  for (const cell of cells) {
+    if (cell.probability <= 1e-12) continue;
+    const { minLon, minLat, maxLon, maxLat } = cell.bounds;
+    features.push({
+      type: 'Feature',
+      properties: {
+        index: cell.index,
+        probability: cell.probability,
+        entropy: cell.entropy,
+      },
+      geometry: {
+        type: 'Polygon',
+        coordinates: [
+          [
+            [minLon, minLat],
+            [maxLon, minLat],
+            [maxLon, maxLat],
+            [minLon, maxLat],
+            [minLon, minLat],
+          ],
+        ],
+      },
     });
   }
   return collection(features);

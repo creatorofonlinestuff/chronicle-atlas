@@ -5,6 +5,7 @@ package engine
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"math"
 	"net/http"
 	"sort"
@@ -35,7 +36,34 @@ type HydroNetwork struct {
 }
 
 type HydroRequest struct {
-	Network HydroNetwork `json:"network"`
+	Network      HydroNetwork      `json:"network"`
+	Interdiction *InterdictionSpec `json:"interdiction,omitempty"`
+}
+
+// InterdictionAsset is one leader decision: sever every listed edge id at a
+// budget cost. Grouping both directions of a corridor models a blockade.
+type InterdictionAsset struct {
+	ID      string   `json:"id"`
+	EdgeIDs []string `json:"edgeIds"`
+	Cost    float64  `json:"cost"`
+}
+
+type InterdictionSpec struct {
+	Budget         float64             `json:"budget"`
+	MaxEvaluations int                 `json:"maxEvaluations"`
+	Assets         []InterdictionAsset `json:"assets"`
+}
+
+type InterdictionResult struct {
+	Selected          []string `json:"selected"`
+	BaselineMaxFlow   float64  `json:"baselineMaxFlow"`
+	ResidualMaxFlow   float64  `json:"residualMaxFlow"`
+	Reduction         float64  `json:"reduction"`
+	ReductionFraction float64  `json:"reductionFraction"`
+	BudgetUsed        float64  `json:"budgetUsed"`
+	Evaluations       int      `json:"evaluations"`
+	Optimal           bool     `json:"optimal"`
+	LeaderStrategy    string   `json:"leaderStrategy"`
 }
 
 type MuskingumResult struct {
@@ -50,17 +78,18 @@ type MuskingumResult struct {
 }
 
 type HydroResponse struct {
-	MaxFlow     float64            `json:"maxFlow"`
-	TotalSupply float64            `json:"totalSupply"`
-	TotalDemand float64            `json:"totalDemand"`
-	Unmet       map[string]float64 `json:"unmet"`
-	EdgeFlow    map[string]float64 `json:"edgeFlow"`
-	Conserved   bool               `json:"conserved"`
-	Saturated   []string           `json:"saturated"`
-	MinCutValue float64            `json:"minCutValue"`
-	MinCutEdges []string           `json:"minCutEdges"`
-	Muskingum   MuskingumResult    `json:"muskingum"`
-	Engine      string             `json:"engine"`
+	MaxFlow      float64             `json:"maxFlow"`
+	TotalSupply  float64             `json:"totalSupply"`
+	TotalDemand  float64             `json:"totalDemand"`
+	Unmet        map[string]float64  `json:"unmet"`
+	EdgeFlow     map[string]float64  `json:"edgeFlow"`
+	Conserved    bool                `json:"conserved"`
+	Saturated    []string            `json:"saturated"`
+	MinCutValue  float64             `json:"minCutValue"`
+	MinCutEdges  []string            `json:"minCutEdges"`
+	Muskingum    MuskingumResult     `json:"muskingum"`
+	Interdiction *InterdictionResult `json:"interdiction,omitempty"`
+	Engine       string              `json:"engine"`
 }
 
 type hydroArc struct {
@@ -321,7 +350,17 @@ func HydroRailFlow(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewEncoder(w).Encode(map[string]string{"error": err.Error()})
 		return
 	}
-	_ = json.NewEncoder(w).Encode(SolveHydro(req.Network))
+	response := SolveHydro(req.Network)
+	if req.Interdiction != nil {
+		interdiction, err := SolveInterdiction(req.Network, *req.Interdiction)
+		if err != nil {
+			w.WriteHeader(http.StatusUnprocessableEntity)
+			_ = json.NewEncoder(w).Encode(map[string]string{"error": err.Error()})
+			return
+		}
+		response.Interdiction = &interdiction
+	}
+	_ = json.NewEncoder(w).Encode(response)
 }
 
 func hydroFinite(f float64) bool {
@@ -441,4 +480,236 @@ func SolveHydro(n HydroNetwork) HydroResponse {
 		Muskingum:   muskingum,
 		Engine:      "go",
 	}
+}
+
+// hydroSeveredFlow is the follower's best response after severing edge ids.
+func hydroSeveredFlow(n HydroNetwork, severed map[string]bool) float64 {
+	d := newHydroDinic()
+	for _, src := range n.Sources {
+		d.addEdge(hydroSuperSource, src.ID, src.Supply, "")
+	}
+	for _, sink := range n.Sinks {
+		d.addEdge(sink.ID, hydroSuperSink, sink.Demand, "")
+	}
+	for _, e := range n.Edges {
+		if severed[e.ID] {
+			continue
+		}
+		d.addEdge(e.From, e.To, e.Capacity, e.ID)
+		d.addEdge(e.To, e.From, e.Capacity, e.ID)
+	}
+	flow, _, _, _, _, _ := d.maxFlow(hydroSuperSource, hydroSuperSink)
+	return flow
+}
+
+func hydroContainsInt(values []int, target int) bool {
+	for _, value := range values {
+		if value == target {
+			return true
+		}
+	}
+	return false
+}
+
+func hydroAssetCost(asset InterdictionAsset) float64 {
+	if asset.Cost == 0 {
+		return 1
+	}
+	return asset.Cost
+}
+
+// SolveInterdiction solves the bi-level Stackelberg interdiction problem
+//
+//	min_{y, cost(y) <= B} max_x Flow(x | y)
+//
+// with a greedy warm start followed by an exact subset search. Mirrors
+// interdictNetwork in src/lib/graph/networkInterdiction.ts.
+func SolveInterdiction(n HydroNetwork, spec InterdictionSpec) (InterdictionResult, error) {
+	budget := spec.Budget
+	if math.IsNaN(budget) || math.IsInf(budget, 0) || budget < 0 {
+		return InterdictionResult{}, errors.New("interdiction budget must be non-negative")
+	}
+	maxEvaluations := spec.MaxEvaluations
+	if maxEvaluations == 0 {
+		maxEvaluations = 20000
+	}
+	if maxEvaluations < 0 {
+		return InterdictionResult{}, errors.New("interdiction evaluation cap must be a positive integer")
+	}
+
+	known := map[string]bool{}
+	for _, e := range n.Edges {
+		known[e.ID] = true
+	}
+	assets := spec.Assets
+	if len(assets) == 0 {
+		seen := map[string]bool{}
+		for _, e := range n.Edges {
+			if e.ID == "" || seen[e.ID] {
+				continue
+			}
+			seen[e.ID] = true
+			assets = append(assets, InterdictionAsset{ID: e.ID, EdgeIDs: []string{e.ID}, Cost: 1})
+		}
+	}
+	ids := map[string]bool{}
+	for _, asset := range assets {
+		if asset.ID == "" {
+			return InterdictionResult{}, errors.New("interdiction asset needs an id")
+		}
+		if ids[asset.ID] {
+			return InterdictionResult{}, errors.New("duplicate interdiction asset id: " + asset.ID)
+		}
+		ids[asset.ID] = true
+		if len(asset.EdgeIDs) == 0 {
+			return InterdictionResult{}, errors.New("interdiction asset " + asset.ID + " affects no edges")
+		}
+		for _, edgeID := range asset.EdgeIDs {
+			if !known[edgeID] {
+				return InterdictionResult{}, errors.New("interdiction asset " + asset.ID + " references an unknown edge")
+			}
+		}
+		if math.IsNaN(asset.Cost) || math.IsInf(asset.Cost, 0) || asset.Cost < 0 {
+			return InterdictionResult{}, errors.New("interdiction asset " + asset.ID + " has an invalid cost")
+		}
+	}
+
+	baseline := hydroSeveredFlow(n, nil)
+	cache := map[string]float64{}
+	evaluations := 0
+	evaluate := func(selected []int) float64 {
+		sorted := append([]int{}, selected...)
+		sort.Ints(sorted)
+		key := fmt.Sprint(sorted)
+		if cached, ok := cache[key]; ok {
+			return cached
+		}
+		evaluations++
+		severed := map[string]bool{}
+		for _, index := range selected {
+			for _, edgeID := range assets[index].EdgeIDs {
+				severed[edgeID] = true
+			}
+		}
+		flow := hydroSeveredFlow(n, severed)
+		cache[key] = flow
+		return flow
+	}
+
+	incumbent := []int{}
+	incumbentFlow := baseline
+	incumbentSpent := 0.0
+	for {
+		bestIndex := -1
+		bestFlow := incumbentFlow
+		bestCost := math.Inf(1)
+		for index, asset := range assets {
+			if hydroContainsInt(incumbent, index) {
+				continue
+			}
+			cost := hydroAssetCost(asset)
+			if incumbentSpent+cost > budget+1e-9 {
+				continue
+			}
+			candidate := append(append([]int{}, incumbent...), index)
+			flow := evaluate(candidate)
+			if flow < bestFlow-1e-9 || (math.Abs(flow-bestFlow) <= 1e-9 && cost < bestCost) {
+				bestIndex = index
+				bestFlow = flow
+				bestCost = cost
+			}
+		}
+		if bestIndex < 0 || bestFlow >= incumbentFlow-1e-9 {
+			break
+		}
+		incumbent = append(append([]int{}, incumbent...), bestIndex)
+		incumbentFlow = bestFlow
+		incumbentSpent += bestCost
+		if incumbentFlow <= 1e-9 {
+			break
+		}
+	}
+
+	type rankedAsset struct {
+		index int
+		flow  float64
+		cost  float64
+	}
+	ranked := []rankedAsset{}
+	for index, asset := range assets {
+		cost := hydroAssetCost(asset)
+		if cost > budget+1e-9 {
+			continue
+		}
+		flow := baseline
+		if evaluations < maxEvaluations {
+			flow = evaluate([]int{index})
+		}
+		ranked = append(ranked, rankedAsset{index: index, flow: flow, cost: cost})
+	}
+	sort.SliceStable(ranked, func(a, b int) bool {
+		if math.Abs(ranked[a].flow-ranked[b].flow) > 1e-12 {
+			return ranked[a].flow < ranked[b].flow
+		}
+		if math.Abs(ranked[a].cost-ranked[b].cost) > 1e-12 {
+			return ranked[a].cost < ranked[b].cost
+		}
+		return ranked[a].index < ranked[b].index
+	})
+	order := make([]int, len(ranked))
+	for i, entry := range ranked {
+		order[i] = entry.index
+	}
+	truncated := evaluations >= maxEvaluations
+
+	var explore func(start int, selected []int, spent float64, flow float64)
+	explore = func(start int, selected []int, spent float64, flow float64) {
+		if truncated || flow <= 1e-9 {
+			return
+		}
+		for position := start; position < len(order); position++ {
+			if evaluations >= maxEvaluations {
+				truncated = true
+				return
+			}
+			index := order[position]
+			cost := hydroAssetCost(assets[index])
+			if spent+cost > budget+1e-9 {
+				continue
+			}
+			next := append(append([]int{}, selected...), index)
+			nextFlow := evaluate(next)
+			if nextFlow < incumbentFlow-1e-9 {
+				incumbent = next
+				incumbentFlow = nextFlow
+				incumbentSpent = spent + cost
+			}
+			explore(position+1, next, spent+cost, nextFlow)
+			if truncated {
+				return
+			}
+		}
+	}
+	explore(0, nil, 0, baseline)
+
+	round4 := func(value float64) float64 { return math.Round(value*10000) / 10000 }
+	selectedIDs := make([]string, len(incumbent))
+	for i, index := range incumbent {
+		selectedIDs[i] = assets[index].ID
+	}
+	fraction := 0.0
+	if baseline > 0 {
+		fraction = (baseline - incumbentFlow) / baseline
+	}
+	return InterdictionResult{
+		Selected:          selectedIDs,
+		BaselineMaxFlow:   round4(baseline),
+		ResidualMaxFlow:   round4(incumbentFlow),
+		Reduction:         round4(baseline - incumbentFlow),
+		ReductionFraction: round4(fraction),
+		BudgetUsed:        round4(incumbentSpent),
+		Evaluations:       evaluations,
+		Optimal:           !truncated,
+		LeaderStrategy:    "exact",
+	}, nil
 }

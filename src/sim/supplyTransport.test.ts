@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { SCENARIOS } from '../data/scenarios';
+import { dinic } from '../lib/graph/maxFlow';
 import {
   applyInterdiction,
   corridorEdgeCost,
@@ -7,6 +8,8 @@ import {
   shortestSupplyPath,
   sinkhornTransport,
   supplyAlerts,
+  supplyFlowNetwork,
+  supplyInterdictionReport,
   supplyNetworkDiagnostics,
   supplyProblemFromScenario,
   supplyReport,
@@ -260,5 +263,42 @@ describe('scenario supply routing', () => {
     expect(report.network.maxFlow).toBeGreaterThan(0);
     expect(report.network.minCutCapacity).toBeCloseTo(report.network.maxFlow, 6);
     expect(report.network.throughput).toBeGreaterThan(0);
+  });
+
+  it('exposes one capacitated network for the cut and interdiction desks', () => {
+    const network = supplyFlowNetwork(scenario, ['lahore'], ['kabul'], [10], [10]);
+    const flow = dinic(network.nodeIds.length + 2, network.edges, network.source, network.sink);
+    const diagnostics = supplyNetworkDiagnostics(scenario, ['lahore'], ['kabul'], [10], [10]);
+    expect(flow.maxFlow).toBeCloseTo(diagnostics.maxFlow, 9);
+    expect(network.corridorEdges.length).toBeGreaterThan(0);
+    expect(network.depotEdges).toHaveLength(1);
+    expect(network.sectorEdges).toHaveLength(1);
+  });
+
+  it('plans a Stackelberg blockade of the supply corridors', () => {
+    const hubs = [
+      { id: 'a', name: 'A', lon: 0, lat: 0, basePop: 10, baseWealth: 20, kind: 'capital' as const },
+      { id: 'b', name: 'B', lon: 1, lat: 0, basePop: 10, baseWealth: 20, kind: 'city' as const },
+      { id: 'c', name: 'C', lon: 2, lat: 0, basePop: 10, baseWealth: 20, kind: 'fort' as const },
+    ];
+    const corridors = [
+      { id: 'ab', from: 'a', to: 'b', mode: 'road' as const, lengthKm: 10, capacity: 5, tariff: 0 },
+      { id: 'bc', from: 'b', to: 'c', mode: 'road' as const, lengthKm: 10, capacity: 2, tariff: 0 },
+    ];
+    const blockaded = supplyInterdictionReport({ hubs, corridors }, ['a'], ['c'], [10], [10], 1);
+    expect(blockaded.baselineMaxFlow).toBe(2);
+    expect(blockaded.residualMaxFlow).toBe(0);
+    expect(blockaded.reduction).toBe(2);
+    expect(blockaded.interdictedCorridorIds).toHaveLength(1);
+    expect(['ab', 'bc']).toContain(blockaded.interdictedCorridorIds[0]);
+    expect(blockaded.optimal).toBe(true);
+
+    const unraided = supplyInterdictionReport({ hubs, corridors }, ['a'], ['c'], [10], [10], 0);
+    expect(unraided.residualMaxFlow).toBe(2);
+    expect(unraided.interdictedCorridorIds).toEqual([]);
+
+    const first = supplyInterdictionReport({ hubs, corridors }, ['a'], ['c'], [10], [10], 1);
+    const second = supplyInterdictionReport({ hubs, corridors }, ['a'], ['c'], [10], [10], 1);
+    expect(first).toEqual(second);
   });
 });

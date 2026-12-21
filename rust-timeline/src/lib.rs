@@ -62,6 +62,47 @@ fn cell_area_km2(lon0: f64, lat0: f64, lon1: f64, lat1: f64) -> f64 {
     width * height
 }
 
+/// Shannon entropy in bits: H(X) = -Σ p log₂ p. Mirrors
+/// `shannonEntropy` in src/sim/particleFilter.ts; returns NaN for invalid masses.
+pub fn shannon_entropy(values: &[f64]) -> f64 {
+    if values.iter().any(|value| !value.is_finite() || *value < 0.0) {
+        return f64::NAN;
+    }
+    let total: f64 = values.iter().sum();
+    if total <= 0.0 {
+        return 0.0;
+    }
+    let mut entropy = 0.0;
+    for value in values {
+        let p = value / total;
+        if p > 0.0 {
+            entropy -= p * p.log2();
+        }
+    }
+    if entropy == 0.0 {
+        0.0
+    } else {
+        entropy
+    }
+}
+
+/// Effective sample size: ESS = (Σw)² / Σw². Mirrors `effectiveSampleSize`.
+pub fn effective_sample_size(weights: &[f64]) -> f64 {
+    if weights.iter().any(|weight| !weight.is_finite() || *weight < 0.0) {
+        return f64::NAN;
+    }
+    let total: f64 = weights.iter().sum();
+    if total <= 0.0 {
+        return 0.0;
+    }
+    let sum_squares: f64 = weights.iter().map(|weight| (weight / total).powi(2)).sum();
+    if sum_squares <= 0.0 {
+        0.0
+    } else {
+        1.0 / sum_squares
+    }
+}
+
 /// Weighted Voronoi on a grid; returns the approximate area (km²) per site.
 /// Mirrors the TypeScript fallback in `src/sim/voronoi.ts`.
 pub fn voronoi_areas(sites: &[Site], bbox: (f64, f64, f64, f64), resolution: usize) -> Vec<f64> {
@@ -202,5 +243,23 @@ mod tests {
         let a = voronoi_areas(&sites, (68.0, 8.0, 97.0, 36.0), 50);
         let b = voronoi_areas(&sites, (68.0, 8.0, 97.0, 36.0), 50);
         assert_eq!(a, b);
+    }
+
+    #[test]
+    fn entropy_matches_the_shared_fixtures() {
+        assert!((shannon_entropy(&[0.5, 0.25, 0.25]) - 1.5).abs() < 1e-12);
+        assert!((shannon_entropy(&[1.0, 1.0, 1.0, 1.0]) - 2.0).abs() < 1e-12);
+        assert_eq!(shannon_entropy(&[1.0, 0.0, 0.0, 0.0]), 0.0);
+        assert_eq!(shannon_entropy(&[]), 0.0);
+        assert!(shannon_entropy(&[1.0, -1.0]).is_nan());
+    }
+
+    #[test]
+    fn ess_matches_the_shared_fixtures() {
+        assert!((effective_sample_size(&[1.0, 1.0, 1.0, 1.0]) - 4.0).abs() < 1e-12);
+        assert!((effective_sample_size(&[2.0, 2.0]) - 2.0).abs() < 1e-12);
+        assert!((effective_sample_size(&[1.0, 0.0, 0.0, 0.0]) - 1.0).abs() < 1e-12);
+        assert_eq!(effective_sample_size(&[0.0, 0.0]), 0.0);
+        assert!(effective_sample_size(&[f64::NAN]).is_nan());
     }
 }

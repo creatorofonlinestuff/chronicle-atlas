@@ -1,6 +1,7 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { SCENARIOS } from '../data/scenarios';
+import { createParticleFilter, particleReadout } from '../sim/particleFilter';
 import { createReconSession } from '../sim/reconKalman';
 import { supplyReport } from '../sim/supplyTransport';
 import { advanceDecade, initialStrategy } from '../sim/strategy';
@@ -20,6 +21,7 @@ const renderStrategy = () =>
       state={state}
       supply={supplyReport(scenario)}
       recon={createReconSession(scenario.center)}
+      fog={particleReadout(createParticleFilter(scenario.center, { seed: 'test' }))}
       onRecon={vi.fn()}
       onOpenBuilder={vi.fn()}
       onAdvance={vi.fn()}
@@ -47,6 +49,14 @@ describe('GrandStrategy analysis', () => {
     fireEvent.click(adopt[0]);
   });
 
+  it('runs information-set MCTS for the treaty decision', () => {
+    renderStrategy();
+    fireEvent.mouseDown(screen.getByRole('tab', { name: 'Commander' }));
+    fireEvent.click(screen.getByRole('button', { name: /Run IS-MCTS/ }));
+    expect(document.querySelector('.strategy-ismcts')).not.toBeNull();
+    expect(screen.getByText(/Information-set search/)).toBeInTheDocument();
+  });
+
   it('forks a what-if Merkle branch and diffs it', () => {
     renderStrategy();
     fireEvent.mouseDown(screen.getByRole('tab', { name: 'Timeline' }));
@@ -60,6 +70,8 @@ describe('GrandStrategy analysis', () => {
     renderStrategy();
     fireEvent.mouseDown(screen.getByRole('tab', { name: 'Logistics' }));
     expect(screen.getByText('Sinkhorn supply transport')).toBeInTheDocument();
+    expect(screen.getByText('Interdiction desk')).toBeInTheDocument();
+    expect(screen.getByText(/Enemy throughput/)).toBeInTheDocument();
     expect(screen.getByText('Treaty desk')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Signal intercept' })).toBeInTheDocument();
     expect(screen.getByText(/Max-flow/)).toBeInTheDocument();

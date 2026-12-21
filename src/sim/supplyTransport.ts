@@ -16,6 +16,7 @@
 
 import type { Corridor, CorridorMode, Hub, HubKind, Scenario } from '../data/types';
 import { dinic, type FlowEdge } from '../lib/graph/maxFlow';
+import { applyInterdiction as applyEdgeInterdiction, interdictNetwork, type InterdictionAsset } from '../lib/graph/networkInterdiction';
 import { haversineKm } from '../lib/geo';
 
 export interface TransportProblem {
@@ -510,18 +511,24 @@ export interface SupplyNetworkDiagnostics {
   cutSectorIds: string[];
 }
 
-/**
- * Dinic max-flow / min-cut across the supply network: source → depots →
- * corridor edges → sectors → sink. The min cut names the corridors (or
- * depot/sector connections) that cap throughput.
- */
-export function supplyNetworkDiagnostics(
+/** Capacitated theater network shared by the min-cut and interdiction desks. */
+export interface SupplyFlowNetwork {
+  nodeIds: string[];
+  source: number;
+  sink: number;
+  edges: FlowEdge[];
+  corridorEdges: { edge: number; corridorId: string }[];
+  depotEdges: { edge: number; hubId: string }[];
+  sectorEdges: { edge: number; hubId: string }[];
+}
+
+export function supplyFlowNetwork(
   scenario: Pick<Scenario, 'hubs' | 'corridors'>,
   depotIds: string[],
   sectorIds: string[],
   supply: number[],
   demand: number[],
-): SupplyNetworkDiagnostics {
+): SupplyFlowNetwork {
   const nodeIds = [...new Set([...scenario.hubs.map((hub) => hub.id), ...depotIds, ...sectorIds])];
   const index = new Map(nodeIds.map((id, position) => [id, position]));
   const source = nodeIds.length;
@@ -553,16 +560,100 @@ export function supplyNetworkDiagnostics(
     sectorEdges.push({ edge: edges.length - 1, hubId: id });
   });
 
-  const result = dinic(nodeIds.length + 2, edges, source, sink);
+  return { nodeIds, source, sink, edges, corridorEdges, depotEdges, sectorEdges };
+}
+
+/**
+ * Dinic max-flow / min-cut across the supply network: source → depots →
+ * corridor edges → sectors → sink. The min cut names the corridors (or
+ * depot/sector connections) that cap throughput.
+ */
+export function supplyNetworkDiagnostics(
+  scenario: Pick<Scenario, 'hubs' | 'corridors'>,
+  depotIds: string[],
+  sectorIds: string[],
+  supply: number[],
+  demand: number[],
+): SupplyNetworkDiagnostics {
+  const network = supplyFlowNetwork(scenario, depotIds, sectorIds, supply, demand);
+  const result = dinic(network.nodeIds.length + 2, network.edges, network.source, network.sink);
   const cut = new Set(result.minCutEdges);
   const totalDemand = demand.reduce((sum, value) => sum + Math.max(0, value), 0);
   return {
     maxFlow: result.maxFlow,
     throughput: totalDemand > 0 ? Math.min(1, result.maxFlow / totalDemand) : 0,
     minCutCapacity: result.minCutCapacity,
-    minCutCorridorIds: [...new Set(corridorEdges.filter((entry) => cut.has(entry.edge)).map((entry) => entry.corridorId))],
-    cutDepotIds: depotEdges.filter((entry) => cut.has(entry.edge)).map((entry) => entry.hubId),
-    cutSectorIds: sectorEdges.filter((entry) => cut.has(entry.edge)).map((entry) => entry.hubId),
+    minCutCorridorIds: [
+      ...new Set(network.corridorEdges.filter((entry) => cut.has(entry.edge)).map((entry) => entry.corridorId)),
+    ],
+    cutDepotIds: network.depotEdges.filter((entry) => cut.has(entry.edge)).map((entry) => entry.hubId),
+    cutSectorIds: network.sectorEdges.filter((entry) => cut.has(entry.edge)).map((entry) => entry.hubId),
+  };
+}
+
+export interface SupplyInterdictionReport {
+  baselineMaxFlow: number;
+  residualMaxFlow: number;
+  reduction: number;
+  reductionFraction: number;
+  budget: number;
+  budgetUsed: number;
+  optimal: boolean;
+  evaluations: number;
+  interdictedCorridorIds: string[];
+  /** Corridors still crossing the residual min cut after the raid. */
+  remainingCutCorridorIds: string[];
+}
+
+/**
+ * Naval/air interdiction desk: the leader blockades whole corridors (both
+ * directions at one cost) and the defender re-routes. The result is the
+ * Stackelberg equilibrium found by the exact interdiction solver.
+ */
+export function supplyInterdictionReport(
+  scenario: Pick<Scenario, 'hubs' | 'corridors'>,
+  depotIds: string[],
+  sectorIds: string[],
+  supply: number[],
+  demand: number[],
+  budget = 2,
+  maxEvaluations = 4000,
+): SupplyInterdictionReport {
+  const network = supplyFlowNetwork(scenario, depotIds, sectorIds, supply, demand);
+  const corridorAssets: InterdictionAsset[] = [];
+  for (const entry of network.corridorEdges) {
+    let asset = corridorAssets.find((item) => item.id === entry.corridorId);
+    if (!asset) {
+      asset = { id: entry.corridorId, edges: [], cost: 1 };
+      corridorAssets.push(asset);
+    }
+    asset.edges.push(entry.edge);
+  }
+  const result = interdictNetwork(network.nodeIds.length + 2, network.edges, network.source, network.sink, {
+    budget,
+    assets: corridorAssets,
+    maxEvaluations,
+  });
+  const residual = dinic(
+    network.nodeIds.length + 2,
+    applyEdgeInterdiction(network.edges, corridorAssets, result.selectedAssets),
+    network.source,
+    network.sink,
+  );
+  const cut = new Set(residual.minCutEdges);
+  return {
+    baselineMaxFlow: result.baselineMaxFlow,
+    residualMaxFlow: result.residualMaxFlow,
+    reduction: result.reduction,
+    reductionFraction: result.reductionFraction,
+    budget,
+    budgetUsed: result.budgetUsed,
+    optimal: result.optimal,
+    evaluations: result.evaluations,
+    interdictedCorridorIds: result.selected,
+    remainingCutCorridorIds: [
+      ...new Set(network.corridorEdges.filter((entry) => cut.has(entry.edge)).map((entry) => entry.corridorId)),
+    ],
   };
 }
 

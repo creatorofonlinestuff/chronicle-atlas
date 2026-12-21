@@ -5,11 +5,13 @@ import 'maplibre-gl/dist/maplibre-gl.css';
 import type { Corridor, Decision, DecisionChoice, Hub, Scenario, SimState } from '../data/types';
 import { pointAlongLine } from '../lib/geo';
 import { ARCHIVAL_STYLE } from '../map/style';
+import type { EntropyCell } from '../sim/particleFilter';
 import type { IsochroneBand } from '../sim/replay';
 import { type ConfidenceEllipse } from '../sim/reconKalman';
 import type { SupplyFlow } from '../sim/supplyTransport';
 import { bboxForHubs, voronoiGeoJSON, weightedVoronoi } from '../sim/voronoi';
 import {
+  entropyHeatmapFeatures,
   epidemicFrontFeatures,
   isochroneFeatures,
   reconEllipseFeature,
@@ -30,6 +32,7 @@ export interface MapOverlays {
   isochrones: boolean;
   supply?: boolean;
   recon?: boolean;
+  fog?: boolean;
 }
 
 interface MapWorkspaceProps {
@@ -48,6 +51,8 @@ interface MapWorkspaceProps {
   supplyFlows?: SupplyFlow[];
   /** Kalman reconnaissance confidence ellipse in lon/lat. */
   reconEllipse?: ConfidenceEllipse | null;
+  /** Shannon entropy cells from the SIR particle filter. */
+  fogCells?: EntropyCell[];
   /** Supply depots from the campaign sandbox, drawn as map markers. */
   depots?: { hubId: string; rations: number }[];
   shockMode?: boolean;
@@ -328,6 +333,16 @@ export function MapWorkspace(props: MapWorkspaceProps) {
   useEffect(() => {
     const map = refs.current.map;
     if (!map || !refs.current.loaded) return;
+    const features =
+      overlays.fog === false
+        ? { type: 'FeatureCollection' as const, features: [] }
+        : entropyHeatmapFeatures(props.fogCells ?? []);
+    setSourceData(map, 'fog-heatmap', features);
+  }, [props.fogCells, overlays.fog, mapReady]);
+
+  useEffect(() => {
+    const map = refs.current.map;
+    if (!map || !refs.current.loaded) return;
     const wants = Boolean(props.playing) && overlays.particles;
     if (!wants) {
       setSourceData(map, 'flow-particles', EMPTY_FC);
@@ -478,6 +493,7 @@ function setSources(map: MLMap): void {
   addSource('epidemic-front', EMPTY_FC);
   addSource('supply-flows', EMPTY_FC);
   addSource('recon-ellipse', EMPTY_FC);
+  addSource('fog-heatmap', EMPTY_FC);
 
   const addLayer = (layer: Parameters<MLMap['addLayer']>[0]) => {
     if (!map.getLayer(layer.id)) map.addLayer(layer);
@@ -488,6 +504,38 @@ function setSources(map: MLMap): void {
     type: 'fill',
     source: 'influence',
     paint: { 'fill-color': '#B45309', 'fill-opacity': 0.06 },
+  });
+  addLayer({
+    id: 'fog-heatmap-fill',
+    type: 'fill',
+    source: 'fog-heatmap',
+    paint: {
+      'fill-color': [
+        'interpolate',
+        ['linear'],
+        ['get', 'probability'],
+        0,
+        '#E8DCC8',
+        0.05,
+        '#B45309',
+        0.25,
+        '#6B1D2F',
+        0.6,
+        '#3B0A18',
+      ],
+      'fill-opacity': [
+        'interpolate',
+        ['linear'],
+        ['get', 'entropy'],
+        0,
+        0.05,
+        0.15,
+        0.22,
+        0.4,
+        0.4,
+      ],
+      'fill-outline-color': 'rgba(107, 29, 47, 0.16)',
+    },
   });
   addLayer({
     id: 'isochrones-fill',

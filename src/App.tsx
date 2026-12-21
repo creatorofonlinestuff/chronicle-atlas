@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Columns2, Layers, Radar, ScrollText, Truck, Waypoints, Zap, Ghost as GhostIcon } from 'lucide-react';
+import { Columns2, Eye, Layers, Radar, ScrollText, Truck, Waypoints, Zap, Ghost as GhostIcon } from 'lucide-react';
 import { BranchTreePanel, type CompareStat } from './components/BranchTreePanel';
 import { ArchiveSheet, type ArchiveTab } from './components/ArchiveSheet';
 import { ArchivalRail, type RailId } from './components/ArchivalRail';
@@ -63,14 +63,23 @@ import { buildHydroNetwork, solveHydro, type HydroResult } from './sim/hydro';
 import { ERA_CAMPAIGNS, ERA_CAMPAIGN_BY_ID, eraCampaignForScenario, eraSupplyOptions } from './sim/eraCampaigns';
 import { MODEL_BY_ID_ALL, ALL_MODELS, evaluateAllModels, fmtModel } from './sim/modelIndex';
 import {
-  applyReconAction,
+  archivalContact,
   createReconSession,
-  fuseArchivalSource,
+  fuseContact,
+  observeTruth,
   reconReadout,
   reconTruth,
   type ReconActionId,
   type ReconSession,
 } from './sim/reconKalman';
+import {
+  createParticleFilter,
+  entropyGrid,
+  particleFilterStep,
+  particleReadout,
+  type ParticleFilterState,
+} from './sim/particleFilter';
+import { bboxForHubs } from './sim/voronoi';
 import { scenarioPackFromScenario, type ScenarioPack } from './sim/scenarioCodec';
 import { supplyReport } from './sim/supplyTransport';
 import {
@@ -185,6 +194,11 @@ export default function App() {
       SCENARIO_BY_ID[boot.scenarioId] ?? boot.customScenarios.find((s) => s.id === boot.scenarioId) ?? SCENARIOS[0];
     return createReconSession(seed.center);
   });
+  const [fog, setFog] = useState<ParticleFilterState>(() => {
+    const seed =
+      SCENARIO_BY_ID[boot.scenarioId] ?? boot.customScenarios.find((s) => s.id === boot.scenarioId) ?? SCENARIOS[0];
+    return createParticleFilter(seed.center, { seed: seed.id, gridSize: 14 });
+  });
   const [campaignPack, setCampaignPack] = useState<ScenarioPack>(() => {
     const seed =
       SCENARIO_BY_ID[boot.scenarioId] ?? boot.customScenarios.find((s) => s.id === boot.scenarioId) ?? SCENARIOS[0];
@@ -201,6 +215,7 @@ export default function App() {
     isochrones: false,
     supply: true,
     recon: true,
+    fog: true,
   });
   useEffect(() => {
     // Persist the Long Game across reloads: synchronous localStorage first,
@@ -243,19 +258,47 @@ export default function App() {
   );
   const enemyTruth = useMemo(() => reconTruth(scenario), [scenario]);
   const reconEllipse = useMemo(() => reconReadout(recon).ellipse, [recon]);
+  const fogBounds = useMemo(() => {
+    const [minLon, minLat, maxLon, maxLat] = bboxForHubs(scenario.hubs, 2);
+    return { minLon, minLat, maxLon, maxLat };
+  }, [scenario.hubs]);
+
+  useEffect(() => {
+    setFog(createParticleFilter(scenario.center, { seed: scenario.id, bounds: fogBounds, gridSize: 14 }));
+  }, [scenario.id, scenario.center, fogBounds]);
+
+  const fogCells = useMemo(
+    () => entropyGrid(fog.particles, fog.bounds, fog.gridSize, fog.gridSize).cells,
+    [fog],
+  );
+  const fogReadout = useMemo(() => particleReadout(fog), [fog]);
 
   const runRecon = useCallback(
     (action: ReconActionId) => {
-      setRecon((current) =>
-        applyReconAction(current, action, enemyTruth, `${scenario.id}:${current.epoch}:${action}`),
+      const contact = observeTruth(action, enemyTruth, `${scenario.id}:${recon.epoch}:${action}`);
+      setRecon((current) => fuseContact(current, contact));
+      setFog((current) =>
+        particleFilterStep(current, {
+          lon: contact.z[0],
+          lat: contact.z[1],
+          variance: contact.variance,
+        }),
       );
     },
-    [enemyTruth, scenario.id],
+    [enemyTruth, scenario.id, recon.epoch],
   );
 
   const fuseIntel = useCallback(
     (source: ArchivalSource) => {
-      setRecon((current) => fuseArchivalSource(current, source, scenario));
+      const contact = archivalContact(source, scenario);
+      setRecon((current) => fuseContact(current, contact));
+      setFog((current) =>
+        particleFilterStep(current, {
+          lon: contact.z[0],
+          lat: contact.z[1],
+          variance: contact.variance,
+        }),
+      );
       setToast(`Archival bearing fused: ${source.title}`);
     },
     [scenario],
@@ -1055,6 +1098,7 @@ export default function App() {
           isochrones={isochrones}
           supplyFlows={theaterSupply.flows}
           reconEllipse={reconEllipse}
+          fogCells={fogCells}
           depots={campaignPack.depots}
           shockMode={shockMode}
           sandboxMode={scenario.sandbox ? sandboxMode : 'idle'}
@@ -1136,6 +1180,14 @@ export default function App() {
                     onClick={() => setOverlays((o) => ({ ...o, recon: o.recon === false }))}
                   >
                     <Radar size={9} strokeWidth={1.8} aria-hidden /> Recon
+                  </button>
+                  <button
+                    type="button"
+                    className={`chip tiny ${overlays.fog !== false ? 'active' : ''}`}
+                    aria-pressed={overlays.fog !== false}
+                    onClick={() => setOverlays((o) => ({ ...o, fog: o.fog === false }))}
+                  >
+                    <Eye size={9} strokeWidth={1.8} aria-hidden /> Fog
                   </button>
                   <button
                     type="button"
@@ -1347,6 +1399,7 @@ export default function App() {
             state={strategy}
             supply={theaterSupply}
             recon={recon}
+            fog={fogReadout}
             onRecon={runRecon}
             onOpenBuilder={() => setPanel('builder')}
             onAdvance={(policy: PolicyLever | null) =>

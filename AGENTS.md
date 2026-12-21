@@ -79,7 +79,7 @@ Verify locally first with `npm run build; npm run preview` (http://localhost:417
 
 ## Current test tallies
 
-Vitest 466, pytest 77, Go 34, Rust 9.
+Vitest 508, pytest 83, Go 40, Rust 11.
 
 ## Level 7 additions
 
@@ -110,3 +110,11 @@ Vitest 466, pytest 77, Go 34, Rust 9.
 - **Anisotropic friction tensor** (`src/lib/graph/frictionTensor.ts`) - SPD 2x2 tensor field `G(x,y)`, Sylvester validation, Cholesky/eigen decomposition, geodesic length `∫√(γ̇ᵀGγ̇)ds` by midpoint quadrature, metric ellipse and per-corridor anisotropy factors. Each era campaign carries its own tensor; `eraSupplyOptions` feeds the factors to the Sinkhorn allocator.
 - **Bargaining and coalition stability** (`src/sim/diplomacyBargaining.ts`) - weighted Nash `argmax Π(u_i − d_i)^α_i`, exact Shapley values, core blocking-coalition checks and an exact nucleolus for ≤4 players by lexicographic vertex enumeration. The treaty desk shows the Shapley split, core status, nucleolus and weighted Nash point. Python mirror: `weighted_nash_bargaining` in `api/py/diplomacy_solver.py`.
 - **Native verification** - Go (`go vet ./... && go test ./...`) and Rust (`cargo test`) run locally alongside Vitest and pytest.
+
+## Level 11 additions
+
+- **Particle-filter fog of war** (`src/sim/particleFilter.ts`) - SIR particle filter with Gaussian random-walk prediction, likelihood weighting, systematic resampling on ESS collapse, and Shannon entropy over a gridded posterior. The entropy cells are painted on the MapLibre canvas as a heatmap (`fog-heatmap` source) and toggled from Layers › Fog; GrandStrategy shows H, ESS, resamples and spread.
+- **Stackelberg network interdiction** (`src/lib/graph/networkInterdiction.ts`) - `min_y max_x Flow(x)` over grouped assets under a finite budget, solved by greedy warm start plus exact subset search with an honest `optimal` flag. `supplyFlowNetwork` and `supplyInterdictionReport` in `supplyTransport.ts` power the Logistics › Interdiction desk. Go mirror: `SolveInterdiction` in `api/go/hydro-rail-flow.go` (optional `interdiction` request field).
+- **Information-set MCTS** (`src/sim/informationSetMcts.ts`) - UCB1 selection over information-set nodes, world determinization, and Kalai-Smorodinsky rollout scoring over the traced Pareto frontier. The treaty game hides frontier resolve/need behind noisy responses; the Commander tab runs it via `treatyReport`.
+- **Polyglot parity** - `api/py/strategic_ai.py` mirrors the deterministic likelihood, entropy, ESS, systematic-resample and KS utility formulas; `rust-timeline/src/lib.rs` mirrors entropy and ESS. Shared fixtures pin all engines.
+- **Blueprint 07** - `docs/modules/07-fog-interdiction-and-is-mcts.md` documents the contracts, equations, code and invariants.

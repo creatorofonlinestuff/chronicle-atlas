@@ -141,3 +141,11 @@ Captured with `scripts/visual-audit.mjs` (Playwright, Chromium) against the prod
 ## 2026-12-21 - Level 10 audit rerun: tensors, max-flow and coalition stability
 
 `scripts/visual-audit.mjs` was rerun against the production preview at `1440x900` and `390x844` and closed with **AUDIT CLEAN: no console or page errors**. The captures refresh the existing Level 9 files (era switcher, switched era, treaty desk); no new file names were produced, and the tracked captures were left at their committed versions to keep the archive append-only. The new readouts exercised in the pass: the per-era tensor eigen label in the switcher, the Sinkhorn max-flow/min-cut line, and the Shapley / core / nucleolus rows in the treaty desk.
+
+## 2026-12-22 - Level 11 audit: fog heatmap, interdiction desk and IS-MCTS
+
+`scripts/visual-audit.mjs` was run at `1440x900` and `390x844` and closed with **AUDIT CLEAN: no console or page errors**. The tracked captures were left at their committed versions to keep the archive append-only.
+
+- The Layers popover pass now toggles the new **Fog** heatmap layer off and on alongside Recon.
+- The Grand Strategy Logistics pass waits for the **SIR fog posterior** readout after a recon action and exercises the **Interdiction desk** (budget slider, residual throughput, raided corridor badges, follower-solve count).
+- The Commander pass runs **IS-MCTS** after the QRE commander and waits for the information-set report (recommended treaty action, visit badges, hidden-world count and KS utility).

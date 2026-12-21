@@ -25,6 +25,9 @@ Built as a polyglot application: TypeScript/React (UI), Go (network engines), Ru
 - **Zero-cost cartography**: MapLibre GL JS over OpenFreeMap vector tiles and a custom parchment style. No Google Maps keys.
 - **Map overlays**: animated trade arcs, prosperity rings, weighted Voronoi spheres of influence, basin rivers, decision pins, camera fly-to, and a dotted **historical ghost overlay** of the recorded timeline beneath your branch.
 - **War Room**: reality diff (alternate vs recorded metrics), divergence hash, GDP/risk sparklines, monsoon failure/flood toggles, barrage construction, rail gauge rerouting, max-flow hydrology report, and a Nash-equilibrium diplomacy board with imposable policies.
+- **Bayesian fog of war**: a 240-particle SIR filter fuses recon and archival bearings, resamples when ESS collapses, and paints the Shannon entropy heatmap directly on the MapLibre canvas (toggle it in Layers › Fog).
+- **Stackelberg interdiction desk**: grouped naval/air assets sever enemy supply corridors under a finite blockade budget; the solver proves optimality or reports a bounded search honestly.
+- **Information-set MCTS commander**: treaty decisions under hidden frontier resolve, using UCB1 over information sets and Kalai–Smorodinsky rollout utilities.
 - **Archival dossiers** for every city: simulated census, GDP index, throughput, corridor utilisation, and commodity quotations.
 - **Procedural dispatch engine**: every alternate branch can generate a period newspaper front page and a secret diplomatic cable. If `GEMINI_API_KEY` or `OPENROUTER_API_KEY` is configured, `/api/dispatch` can rewrite it through the oracle; otherwise the deterministic archive edition stands.
 - **Share & export**: the URL always encodes your exact branch; export a JSON snapshot or a Markdown Chronicle Report.
@@ -78,6 +81,7 @@ The canonical TypeScript implementations live in `src/sim/models.ts`, `src/sim/m
 | Timeline diff & Voronoi | Rust → Wasm | `rust-timeline/` | Rolling timeline hashes, branch divergence, weighted Voronoi area solver | `src/sim/timeline.ts`, `src/sim/voronoi.ts` |
 | Counterfactual economics | Python | `api/py/counterfactual.py` | Trade elasticity, urbanisation curves, causal chains, Turchin PSI, Fisher–KPP | `src/sim/econ.ts`, `src/sim/models.ts` |
 | Diplomacy solver | Python | `api/py/diplomacy_solver.py` | Payoff matrices, best-response Nash, blocs, QRE, Richardson stability | `src/sim/diplomacy.ts`, `src/sim/models.ts` |
+| Strategic AI parity | Python / Go / Rust | `api/py/strategic_ai.py`, `api/go/hydro-rail-flow.go`, `rust-timeline/` | Fog weights, entropy, ESS, systematic resampling, KS utility, Stackelberg interdiction | `src/sim/particleFilter.ts`, `src/lib/graph/networkInterdiction.ts`, `src/sim/informationSetMcts.ts` |
 | AI/archival dispatch | TypeScript | `api/dispatch.ts` | Optional Gemini/OpenRouter oracle + archive fallback | `src/sim/dispatch.ts` |
 | Group A models | Go | `api/go/level4-models.go` | Sinkhorn, Gomory–Hu, Fiedler, Katz, RK4, Moran, Huff, Cournot, percolation, A* | `src/sim/modelsSpatial.ts` |
 | Group B models | Python | `api/py/level4_models.py` | SDT PSI, Stommel, Malthus–Boserup, SIR-V, Hawkes, HMM, JS/NCD, Leontief, Lotka–Volterra, PageRank | `src/sim/modelsCliodynamics.ts` |
@@ -96,6 +100,7 @@ The front end always computes local results first, then upgrades to a deployed e
 | `/api/go/hydro-rail-flow` | POST | Go | Solve max flow for a basin–canal–rail network |
 | `/api/py/counterfactual` | POST | Python | Elasticity, urbanisation curve, causal chain |
 | `/api/py/diplomacy_solver` | POST | Python | Payoff utilities, best-response equilibrium, blocs |
+| `/api/py/strategic_ai` | POST | Python | Fog weights, entropy, ESS, resampling indices, KS utility |
 | `/api/go/level4-models` | POST | Go | Ten spatial-network models over a hub/corridor payload |
 | `/api/py/level4_models` | POST | Python | Ten cliodynamics, climate, demographic and information models |
 | `/api/dispatch` | POST | Node/TS | Optional AI newspaper/cable rewrite, archive fallback |
@@ -132,13 +137,13 @@ Never commit real values. Add them to Vercel with `vercel env add GEMINI_API_KEY
 ## Testing
 
 ```bash
-npm test                                          # Vitest: UI + engines + models (223)
-python -m pytest tests/python -q                   # Python engines (57)
-go test ./...                                     # Go engines (34) - needs Go 1.22+
-cargo test --manifest-path rust-timeline/Cargo.toml # Rust crate (9) - needs Rust
+npm test                                          # Vitest: UI + engines + models (508)
+python -m pytest tests/python -q                   # Python engines (83)
+go test ./...                                     # Go engines (40) - needs Go 1.22+
+cargo test --manifest-path rust-timeline/Cargo.toml # Rust crate (11) - needs Rust
 ```
 
-The Go tests live in `go-tests/` so that the Vercel Go functions in `api/go/` stay clean. They cover gravity symmetry/friction, Krugman determinism, max-flow/min-cut equality, Muskingum weight and attenuation invariants, Strahler orders, flow conservation, Sinkhorn marginals, Gomory–Hu pairwise cuts, Fiedler values, Katz centrality, RK4 accuracy, Moran's I signs, Huff probability rows, Cournot toll responses, percolation monotonicity and A* optimality. Rust tests cover hash determinism, divergence symmetry and Voronoi area/weight invariants. Python tests cover elasticity monotonicity, urbanisation curves, causal chains, payoff symmetry, Nash verification, imposed policies, QRE probability sums and concentration limits, Richardson stability, Turchin PSI bounds, Fisher–KPP front growth, SDT trajectories, Stommel hysteresis, Malthus–Boserup capacity, SIR-V conservation, Hawkes branching recovery, HMM regime recovery, JS/NCD ordering, Leontief inversion, Lotka–Volterra invariants and PageRank stationarity.
+The Go tests live in `go-tests/` so that the Vercel Go functions in `api/go/` stay clean. They cover gravity symmetry/friction, Krugman determinism, max-flow/min-cut equality, Muskingum weight and attenuation invariants, Strahler orders, flow conservation, Sinkhorn marginals, Gomory–Hu pairwise cuts, Fiedler values, Katz centrality, RK4 accuracy, Moran's I signs, Huff probability rows, Cournot toll responses, percolation monotonicity and A* optimality. Rust tests cover hash determinism, divergence symmetry and Voronoi area/weight invariants. Python tests cover elasticity monotonicity, urbanisation curves, causal chains, payoff symmetry, Nash verification, imposed policies, QRE probability sums and concentration limits, Richardson stability, Turchin PSI bounds, Fisher–KPP front growth, SDT trajectories, Stommel hysteresis, Malthus–Boserup capacity, SIR-V conservation, Hawkes branching recovery, HMM regime recovery, JS/NCD ordering, Leontief inversion, Lotka–Volterra invariants and PageRank stationarity. The Level 11 suites add Go interdiction budget/blockade tests, Rust entropy and ESS fixtures, and Python fog-likelihood, systematic-resampling and Kalai–Smorodinsky fixtures shared with TypeScript.
 
 Rust/Wasm is optional at runtime: if `rust-timeline/pkg/chronicle_atlas.js` is copied to `public/wasm/`, the app loads it and reports `Rust/Wasm` in the engine chips; otherwise the TypeScript implementation is used.
 
@@ -187,6 +192,7 @@ chronicle-atlas/
 │   └── py/
 │       ├── counterfactual.py
 │       ├── diplomacy_solver.py
+│       ├── strategic_ai.py      # fog weights, entropy, ESS, KS utility
 │       └── level4_models.py     # 10 Group B cliodynamics models
 ├── docs/
 │   ├── visual-audit.md          # Papertrail vs Chronicle design record

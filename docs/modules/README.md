@@ -10,6 +10,7 @@ Code-complete engineering blueprints for the simulation, graph, retrieval and pe
 | 04 | [CSR theater graph & bitvectors](./04-csr-theater-graph-and-bitvectors.md) | `src/lib/graph/csrTheater.ts` | `csrTheater.test.ts` | Go max-flow engine (optional) |
 | 05 | [PQ/SimHash archive & IndexedDB](./05-pq-simhash-archival-search-and-idb.md) | `src/lib/semanticIndex.ts`, `src/lib/sync/campaignStore.ts`, `src/lib/sync/strategyCampaign.ts` | `semanticIndex.test.ts`, `campaignStore.test.ts`, `strategyCampaign.test.ts` | - |
 | 06 | [Diplomacy bargaining & multi-era campaigns](./06-diplomacy-and-multi-era.md) | `src/sim/diplomacyBargaining.ts`, `src/sim/eraCampaigns.ts`, `src/data/eraScenarios.ts` | `diplomacyBargaining.test.ts`, `eraCampaigns.test.ts`, `eraScenarios.test.ts` | `api/py/diplomacy_solver.py` (Nash/KS bargaining) |
+| 07 | [Bayesian fog-of-war, Stackelberg interdiction & IS-MCTS](./07-fog-interdiction-and-is-mcts.md) | `src/sim/particleFilter.ts`, `src/lib/graph/networkInterdiction.ts`, `src/sim/informationSetMcts.ts` | `particleFilter.test.ts`, `networkInterdiction.test.ts`, `informationSetMcts.test.ts` | `api/py/strategic_ai.py`, `api/go/hydro-rail-flow.go`, `rust-timeline/src/lib.rs` |
 
 ## Conventions
 
@@ -25,7 +26,9 @@ Code-complete engineering blueprints for the simulation, graph, retrieval and pe
 npx tsc --noEmit
 npx vitest run --reporter=dot --silent
 python -m pytest tests/python -q
+go test ./go-tests/...
+cargo test --manifest-path rust-timeline/Cargo.toml
 npm run build      # also copies the MapLibre worker into dist/
 ```
 
-Go and Rust toolchains are not installed on this machine; their sources stay syntactically valid for CI but are not part of the local gate.
+Go and Rust toolchains are available in this environment, so their suites are part of the local gate.

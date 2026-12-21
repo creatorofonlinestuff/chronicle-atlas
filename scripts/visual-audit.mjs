@@ -111,6 +111,8 @@ await audit('desktop-1440x900', desktop, [
       await page.getByRole('tab', { name: 'Commander' }).click();
       await page.getByRole('button', { name: 'Consult commander' }).click();
       await page.locator('.strategy-qre').waitFor();
+      await page.getByRole('button', { name: 'Run IS-MCTS' }).click();
+      await page.locator('.strategy-ismcts').waitFor();
     },
   },
   {
@@ -126,6 +128,7 @@ await audit('desktop-1440x900', desktop, [
     run: async (page) => {
       await page.getByRole('tab', { name: 'Logistics' }).click();
       await page.getByRole('button', { name: 'Signal intercept' }).click();
+      await page.getByText('SIR fog posterior').waitFor();
     },
   },
   {
@@ -160,6 +163,8 @@ await audit('desktop-1440x900', desktop, [
       await page.getByRole('button', { name: 'Layers' }).click();
       await page.getByRole('button', { name: 'Recon' }).click();
       await page.getByRole('button', { name: 'Recon' }).click();
+      await page.getByRole('button', { name: 'Fog' }).click();
+      await page.getByRole('button', { name: 'Fog' }).click();
       await page.keyboard.press('Escape');
     },
   },
@@ -238,6 +243,7 @@ await audit('mobile-390x844', mobile, [
     run: async (page) => {
       await page.getByRole('tab', { name: 'Logistics' }).click();
       await page.getByRole('button', { name: 'Coastal patrol' }).click();
+      await page.getByText('SIR fog posterior').waitFor();
     },
   },
   {

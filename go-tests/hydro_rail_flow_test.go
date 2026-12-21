@@ -168,3 +168,84 @@ func TestSolveHydroIncludesMuskingumRouting(t *testing.T) {
 		t.Fatal("expected a positive Strahler order")
 	}
 }
+
+func TestSolveInterdictionCutsTheBottleneck(t *testing.T) {
+	res, err := engine.SolveInterdiction(diamondNetwork(), engine.InterdictionSpec{Budget: 1})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if math.Abs(res.BaselineMaxFlow-16) > 1e-6 {
+		t.Fatalf("expected baseline 16, got %v", res.BaselineMaxFlow)
+	}
+	if math.Abs(res.ResidualMaxFlow-8) > 1e-6 {
+		t.Fatalf("expected residual 8 after one raid, got %v", res.ResidualMaxFlow)
+	}
+	if !res.Optimal {
+		t.Fatal("expected the exact search to prove optimality")
+	}
+	if len(res.Selected) != 1 {
+		t.Fatalf("expected one selected asset, got %v", res.Selected)
+	}
+}
+
+func TestSolveInterdictionTwoAssetsSealTheTheater(t *testing.T) {
+	res, err := engine.SolveInterdiction(diamondNetwork(), engine.InterdictionSpec{Budget: 2})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if res.ResidualMaxFlow != 0 {
+		t.Fatalf("expected zero residual flow, got %v", res.ResidualMaxFlow)
+	}
+	if len(res.Selected) != 2 {
+		t.Fatalf("expected two selected assets, got %v", res.Selected)
+	}
+	if math.Abs(res.ReductionFraction-1) > 1e-6 {
+		t.Fatalf("expected a full cut, got %v", res.ReductionFraction)
+	}
+}
+
+func TestSolveInterdictionGroupedAsset(t *testing.T) {
+	assets := []engine.InterdictionAsset{{ID: "lower-trunk", EdgeIDs: []string{"sa", "sb"}, Cost: 1}}
+	res, err := engine.SolveInterdiction(diamondNetwork(), engine.InterdictionSpec{Budget: 1, Assets: assets})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if res.ResidualMaxFlow != 0 {
+		t.Fatalf("expected the grouped blockade to seal the network, got %v", res.ResidualMaxFlow)
+	}
+	if len(res.Selected) != 1 || res.Selected[0] != "lower-trunk" {
+		t.Fatalf("expected the grouped asset, got %v", res.Selected)
+	}
+}
+
+func TestSolveInterdictionZeroBudget(t *testing.T) {
+	res, err := engine.SolveInterdiction(diamondNetwork(), engine.InterdictionSpec{Budget: 0})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if math.Abs(res.ResidualMaxFlow-16) > 1e-6 {
+		t.Fatalf("expected baseline with no budget, got %v", res.ResidualMaxFlow)
+	}
+	if len(res.Selected) != 0 {
+		t.Fatalf("expected no raid, got %v", res.Selected)
+	}
+}
+
+func TestSolveInterdictionIsDeterministic(t *testing.T) {
+	a, _ := engine.SolveInterdiction(diamondNetwork(), engine.InterdictionSpec{Budget: 2})
+	b, _ := engine.SolveInterdiction(diamondNetwork(), engine.InterdictionSpec{Budget: 2})
+	if a.ResidualMaxFlow != b.ResidualMaxFlow || len(a.Selected) != len(b.Selected) {
+		t.Fatalf("expected deterministic output, got %v and %v", a, b)
+	}
+	for i := range a.Selected {
+		if a.Selected[i] != b.Selected[i] {
+			t.Fatalf("selection order diverged: %v vs %v", a.Selected, b.Selected)
+		}
+	}
+}
+
+func TestSolveInterdictionRejectsBadBudget(t *testing.T) {
+	if _, err := engine.SolveInterdiction(diamondNetwork(), engine.InterdictionSpec{Budget: -1}); err == nil {
+		t.Fatal("expected an error for a negative budget")
+	}
+}

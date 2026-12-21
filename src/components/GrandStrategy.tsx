@@ -33,6 +33,8 @@ import {
 import {
   SUPPLY_EQUATIONS,
   hubLabel,
+  supplyInterdictionReport,
+  supplyProblemFromScenario,
   type SupplyReport,
 } from '../sim/supplyTransport';
 import {
@@ -43,6 +45,12 @@ import {
 } from '../sim/diplomacyBargaining';
 import { eraCampaignForScenario } from '../sim/eraCampaigns';
 import { mctsCommand, type CommanderReport } from '../sim/gameTheoryAi';
+import {
+  IS_MCTS_EQUATIONS,
+  treatyReport,
+  type TreatyReport,
+} from '../sim/informationSetMcts';
+import { PARTICLE_EQUATIONS, type ParticleReadout } from '../sim/particleFilter';
 import { buildStrategyTimeline, forkWhatIf } from '../sim/strategyTimeline';
 import { seedFromKey, type TimelineDiff } from '../sim/merkleTimeline';
 import {
@@ -76,6 +84,7 @@ interface GrandStrategyProps {
   state: StrategyState;
   supply: SupplyReport;
   recon: ReconSession;
+  fog: ParticleReadout;
   onRecon: (action: ReconActionId) => void;
   onOpenBuilder: () => void;
   onAdvance: (policy: PolicyLever | null) => void;
@@ -92,6 +101,7 @@ export function GrandStrategy({
   state,
   supply,
   recon,
+  fog,
   onRecon,
   onOpenBuilder,
   onAdvance,
@@ -101,9 +111,12 @@ export function GrandStrategy({
   const [pending, setPending] = useState<PolicyLever | null>(null);
   const [lambda, setLambda] = useState(2.4);
   const [report, setReport] = useState<CommanderReport | null>(null);
+  const [treatyAi, setTreatyAi] = useState<TreatyReport | null>(null);
+  const [interdictionBudget, setInterdictionBudget] = useState(2);
   const [fork, setFork] = useState<{ head: string; diff: TimelineDiff } | null>(null);
   useEffect(() => {
     setPending(null);
+    setTreatyAi(null);
   }, [state.turn]);
   useEffect(() => {
     setFork(null);
@@ -196,6 +209,29 @@ export function GrandStrategy({
       method: 'kalai-smorodinsky',
     });
   }, [scenario.factions, attritionLast, attrition, supply, leverage, state.psi]);
+
+  const interdiction = useMemo(() => {
+    const { problem, depotIds, sectorIds } = supplyProblemFromScenario(scenario);
+    return supplyInterdictionReport(
+      scenario,
+      depotIds,
+      sectorIds,
+      problem.supply,
+      problem.demand,
+      interdictionBudget,
+      1600,
+    );
+  }, [scenario, interdictionBudget]);
+
+  const consultInformationSets = () => {
+    setTreatyAi(
+      treatyReport({
+        simulations: 160,
+        horizon: 3,
+        seed: `${state.scenarioId}:${state.turn}:is-mcts`,
+      }),
+    );
+  };
 
   return (
     <TooltipProvider>
@@ -444,6 +480,28 @@ export function GrandStrategy({
                     The commander samples decades under fog of war and returns a bounded-rational posture.
                   </p>
                 )}
+                <button type="button" className="secondary-button" onClick={consultInformationSets}>
+                  <GitBranch size={12} strokeWidth={1.8} aria-hidden /> Run IS-MCTS
+                </button>
+                {treatyAi && (
+                  <div className="strategy-ismcts">
+                    <p className="stat-label">
+                      Information-set search · {treatyAi.simulations} simulations · {treatyAi.infoSets} info sets
+                    </p>
+                    <div className="strategy-invariants">
+                      <Badge variant="gold">{treatyAi.recommendedLabel}</Badge>
+                      {treatyAi.actions.slice(0, 3).map((move) => (
+                        <Badge key={move.key} variant="outline">
+                          {move.key} {move.visits} · {move.meanValue.toFixed(2)}
+                        </Badge>
+                      ))}
+                    </div>
+                    <p className="muted small">
+                      {treatyAi.worlds.length} hidden worlds · KS utility {treatyAi.meanValue.toFixed(2)} ·{' '}
+                      <code>{IS_MCTS_EQUATIONS.kalai}</code>
+                    </p>
+                  </div>
+                )}
               </CardContent>
             </Card>
           </TabsContent>
@@ -585,6 +643,56 @@ export function GrandStrategy({
             <Card className="strategy-card">
               <CardHeader>
                 <CardTitle>
+                  <Ship size={12} strokeWidth={1.8} aria-hidden /> Interdiction desk
+                </CardTitle>
+                <Badge variant={interdiction.optimal ? 'pos' : 'gold'}>
+                  {interdiction.optimal ? 'Stackelberg optimum' : 'bounded search'}
+                </Badge>
+              </CardHeader>
+              <CardContent>
+                <label className="strategy-slider">
+                  <span className="stat-label">Blockade budget B = {interdictionBudget}</span>
+                  <Slider
+                    value={[interdictionBudget]}
+                    min={0}
+                    max={4}
+                    step={1}
+                    aria-label="Interdiction budget"
+                    onValueChange={([value]) => setInterdictionBudget(value)}
+                  />
+                </label>
+                <p className="muted small">
+                  Enemy throughput {interdiction.baselineMaxFlow.toFixed(1)} →{' '}
+                  {interdiction.residualMaxFlow.toFixed(1)} · {pct(interdiction.reductionFraction)} severed
+                </p>
+                <div className="strategy-invariants">
+                  {interdiction.interdictedCorridorIds.length === 0 ? (
+                    <Badge variant="outline">no raid</Badge>
+                  ) : (
+                    interdiction.interdictedCorridorIds.map((id) => (
+                      <Badge key={id} variant="neg">
+                        {id}
+                      </Badge>
+                    ))
+                  )}
+                  <Badge variant="outline">{interdiction.evaluations} follower solves</Badge>
+                  <Badge variant="outline">budget used {interdiction.budgetUsed}</Badge>
+                </div>
+                {interdiction.remainingCutCorridorIds.length > 0 && (
+                  <p className="muted small">
+                    Residual bottleneck:{' '}
+                    {interdiction.remainingCutCorridorIds.slice(0, 4).join(' · ')}
+                  </p>
+                )}
+                <p className="muted small">
+                  <code>min_y max_x Flow(x)</code> · naval and air assets sever both directions of a corridor.
+                </p>
+              </CardContent>
+            </Card>
+
+            <Card className="strategy-card">
+              <CardHeader>
+                <CardTitle>
                   <Radar size={12} strokeWidth={1.8} aria-hidden /> Kalman reconnaissance
                 </CardTitle>
                 <Badge variant={reconState.gated > 0 ? 'gold' : 'outline'}>
@@ -611,6 +719,18 @@ export function GrandStrategy({
                 <p className="muted small">
                   {recon.accepted} accepted · {recon.gated} gated · decoy posterior {pct(reconState.decoyProbability)} ·{' '}
                   <code>{RECON_EQUATIONS.gate}</code>
+                </p>
+                <div className="strategy-gauge">
+                  <span className="stat-label">SIR fog posterior</span>
+                  <span className="num small">
+                    H {fog.entropy.toFixed(2)} bits · ESS {fog.ess.toFixed(0)}/{fog.count}
+                  </span>
+                  <span className="num small">
+                    {fog.resamples} resamples · {fog.occupied} occupied cells · spread {fog.spread.toFixed(2)}°
+                  </span>
+                </div>
+                <p className="muted small">
+                  <code>{PARTICLE_EQUATIONS.entropy}</code> · <code>{PARTICLE_EQUATIONS.resample}</code>
                 </p>
               </CardContent>
             </Card>
