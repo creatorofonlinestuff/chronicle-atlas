@@ -252,6 +252,50 @@ def kalai_smorodinsky(frontier, disagreement):
     return None
 
 
+def weighted_nash_bargaining(frontier, disagreement, weights=(1.0, 1.0)):
+    """Weighted Nash solution: maximise Π (u_i − d_i)^α_i on the frontier.
+
+    Mirrors weightedNashBargaining in src/sim/diplomacyBargaining.ts.
+    """
+    alpha, beta = float(weights[0]), float(weights[1])
+    if not (math.isfinite(alpha) and math.isfinite(beta)) or alpha <= 0 or beta <= 0:
+        raise ValueError("Nash weights must be positive and finite")
+    pareto = pareto_frontier(frontier)
+    if not pareto:
+        return None
+    d_a, d_b = float(disagreement["a"]), float(disagreement["b"])
+    best = None
+
+    def consider(point):
+        nonlocal best
+        ga = point["a"] - d_a
+        gb = point["b"] - d_b
+        if ga <= 0 or gb <= 0:
+            return
+        score = alpha * math.log(ga) + beta * math.log(gb)
+        if best is None or score > best["score"] + 1e-12:
+            best = {"point": {"a": point["a"], "b": point["b"]}, "score": score}
+
+    for point in pareto:
+        consider(point)
+    for i in range(1, len(pareto)):
+        da = pareto[i - 1]["a"] - d_a
+        db = pareto[i - 1]["b"] - d_b
+        step_a = pareto[i]["a"] - pareto[i - 1]["a"]
+        step_b = pareto[i]["b"] - pareto[i - 1]["b"]
+        denominator = step_a * step_b * (alpha + beta)
+        if abs(denominator) < 1e-15:
+            continue
+        t = -(alpha * step_a * db + beta * step_b * da) / denominator
+        if 0 < t < 1:
+            consider({"a": da + t * step_a + d_a, "b": db + t * step_b + d_b})
+    if best is None:
+        return None
+    result = _bargain_result("weighted-nash", best["point"], disagreement, pareto)
+    result["weights"] = {"a": alpha, "b": beta}
+    return result
+
+
 def richardson_system(alpha, beta, k, l, g, h):
     """Linear arms-race system; stable iff det(J) = alpha*beta - k*l > 0."""
     det = alpha * beta - k * l
@@ -388,6 +432,9 @@ class handler(BaseHTTPRequestHandler):
                     "pareto": pareto_frontier(frontier),
                     "nash": nash_bargaining(frontier, disagreement),
                     "kalaiSmorodinsky": kalai_smorodinsky(frontier, disagreement),
+                    "weightedNash": weighted_nash_bargaining(
+                        frontier, disagreement, bargaining.get("weights") or [1.0, 1.0]
+                    ),
                 }
             except (TypeError, ValueError, KeyError, AttributeError) as exc:
                 result["bargaining"] = {"error": str(exc)}

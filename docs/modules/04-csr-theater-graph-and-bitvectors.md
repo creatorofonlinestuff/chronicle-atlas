@@ -323,3 +323,31 @@ export function severedDegree(graph: TheaterGraph, node: number, severed: BitVec
 ```bash
 npx vitest run src/lib/graph/csrTheater.test.ts --reporter=dot --silent
 ```
+
+## Level 10 extensions: max-flow and anisotropic friction
+
+Two graph modules extend the theater beyond adjacency:
+
+**`src/lib/graph/maxFlow.ts`** - Dinic blocking flow and Edmonds-Karp over a residual network, with the minimum cut recovered from residual reachability.
+
+| Quantity | Equation |
+| --- | --- |
+| Flow conservation | `S_in f = S_out f` for every node except source/sink |
+| Capacity | `0 = f_e = c_e` |
+| Max-flow min-cut | `max f = min_{S?s, t?S} S_{e ? d?(S)} c_e` |
+| Residual edge | `c_f(u?v) = c(u?v) - f(u?v) + f(v?u)` |
+
+`supplyNetworkDiagnostics` builds `source ? depots ? corridor edges ? sectors ? sink` and reports `maxFlow`, `throughput`, `minCutCapacity`, `minCutCorridorIds`, `cutDepotIds` and `cutSectorIds`. Invariants in `maxFlow.test.ts`: CLRS max flow 23 with cut capacity 23, both algorithms agree, per-edge capacity and node conservation hold, parallel edges add, unreachable sinks give zero, and invalid networks throw.
+
+**`src/lib/graph/frictionTensor.ts`** - a 2D symmetric positive-definite tensor field defining a Riemannian metric.
+
+| Quantity | Equation |
+| --- | --- |
+| Traversal cost | `L(?) = ?_? v(??? G(?) ??) ds` |
+| Straight segment | `?0¹ v(?? G(a + s?) ?) ds` (midpoint quadrature) |
+| SPD test | `G_xx > 0` and `det G = G_xx G_yy - G_xy² > 0` |
+| Cholesky | `G = L L?` |
+| Eigen-axes | `?± = tr/2 ± v(((G_xx-G_yy)/2)² + G_xy²)`, `? = ½ atan2(2G_xy, G_xx-G_yy)` |
+| Corridor factor | `metricLength / EuclideanLength` |
+
+`EraCampaign.frictionTensor` supplies one tensor per era; `eraSupplyOptions` converts it into per-corridor factors consumed by `corridorEdgeCost`. Invariants in `frictionTensor.test.ts`: SPD rejection, Cholesky reconstruction, inverse identity, eigen angle/axes, identity metric equals Euclidean, stiff-axis stretching, endpoint symmetry, quadrature against a closed-form varying field, non-SPD fields throw, ellipse points satisfy `v?Gv = 1`, and corridor factors are exactly 1 for the identity tensor.

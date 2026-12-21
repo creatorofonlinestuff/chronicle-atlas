@@ -15,6 +15,7 @@
  */
 
 import type { Corridor, CorridorMode, Hub, HubKind, Scenario } from '../data/types';
+import { dinic, type FlowEdge } from '../lib/graph/maxFlow';
 import { haversineKm } from '../lib/geo';
 
 export interface TransportProblem {
@@ -329,12 +330,15 @@ const DEFAULT_SECTOR_KINDS: HubKind[] = ['fort', 'city', 'shrine'];
 export interface TerrainOptions {
   modeFriction?: Partial<Record<CorridorMode, number>>;
   capacityScale?: number;
+  /** Per-corridor anisotropy multiplier from a friction tensor. */
+  corridorFriction?: Record<string, number>;
 }
 
 export function corridorEdgeCost(corridor: Corridor, raided: boolean, terrain: TerrainOptions = {}): number {
   const friction = Math.max(0.05, terrain.modeFriction?.[corridor.mode] ?? 1);
+  const anisotropy = Math.max(0.05, terrain.corridorFriction?.[corridor.id] ?? 1);
   const capacity = Math.max(1, corridor.capacity * Math.max(0.05, terrain.capacityScale ?? 1));
-  const base = (corridor.lengthKm / capacity) * friction + corridor.tariff * 40 + 1;
+  const base = (corridor.lengthKm / capacity) * friction * anisotropy + corridor.tariff * 40 + 1;
   return raided ? base * 2.5 + 30 : base;
 }
 
@@ -493,6 +497,73 @@ export interface SupplyReport {
   sectorIds: string[];
   alerts: SupplyAlert[];
   flows: SupplyFlow[];
+  network: SupplyNetworkDiagnostics;
+}
+
+export interface SupplyNetworkDiagnostics {
+  maxFlow: number;
+  /** Max flow divided by total sector demand, in [0, 1]. */
+  throughput: number;
+  minCutCapacity: number;
+  minCutCorridorIds: string[];
+  cutDepotIds: string[];
+  cutSectorIds: string[];
+}
+
+/**
+ * Dinic max-flow / min-cut across the supply network: source → depots →
+ * corridor edges → sectors → sink. The min cut names the corridors (or
+ * depot/sector connections) that cap throughput.
+ */
+export function supplyNetworkDiagnostics(
+  scenario: Pick<Scenario, 'hubs' | 'corridors'>,
+  depotIds: string[],
+  sectorIds: string[],
+  supply: number[],
+  demand: number[],
+): SupplyNetworkDiagnostics {
+  const nodeIds = [...new Set([...scenario.hubs.map((hub) => hub.id), ...depotIds, ...sectorIds])];
+  const index = new Map(nodeIds.map((id, position) => [id, position]));
+  const source = nodeIds.length;
+  const sink = nodeIds.length + 1;
+  const edges: FlowEdge[] = [];
+  const corridorEdges: { edge: number; corridorId: string }[] = [];
+  const depotEdges: { edge: number; hubId: string }[] = [];
+  const sectorEdges: { edge: number; hubId: string }[] = [];
+
+  depotIds.forEach((id, position) => {
+    const node = index.get(id);
+    if (node === undefined) return;
+    edges.push({ from: source, to: node, capacity: Math.max(0, supply[position] ?? 0) });
+    depotEdges.push({ edge: edges.length - 1, hubId: id });
+  });
+  for (const corridor of scenario.corridors) {
+    const from = index.get(corridor.from);
+    const to = index.get(corridor.to);
+    if (from === undefined || to === undefined || from === to) continue;
+    edges.push({ from, to, capacity: corridor.capacity });
+    corridorEdges.push({ edge: edges.length - 1, corridorId: corridor.id });
+    edges.push({ from: to, to: from, capacity: corridor.capacity });
+    corridorEdges.push({ edge: edges.length - 1, corridorId: corridor.id });
+  }
+  sectorIds.forEach((id, position) => {
+    const node = index.get(id);
+    if (node === undefined) return;
+    edges.push({ from: node, to: sink, capacity: Math.max(0, demand[position] ?? 0) });
+    sectorEdges.push({ edge: edges.length - 1, hubId: id });
+  });
+
+  const result = dinic(nodeIds.length + 2, edges, source, sink);
+  const cut = new Set(result.minCutEdges);
+  const totalDemand = demand.reduce((sum, value) => sum + Math.max(0, value), 0);
+  return {
+    maxFlow: result.maxFlow,
+    throughput: totalDemand > 0 ? Math.min(1, result.maxFlow / totalDemand) : 0,
+    minCutCapacity: result.minCutCapacity,
+    minCutCorridorIds: [...new Set(corridorEdges.filter((entry) => cut.has(entry.edge)).map((entry) => entry.corridorId))],
+    cutDepotIds: depotEdges.filter((entry) => cut.has(entry.edge)).map((entry) => entry.hubId),
+    cutSectorIds: sectorEdges.filter((entry) => cut.has(entry.edge)).map((entry) => entry.hubId),
+  };
 }
 
 /** One-shot supply picture for the UI: allocation, alerts and routed flows. */
@@ -506,6 +577,7 @@ export function supplyReport(scenario: Scenario, options: SupplyReportOptions = 
     sectorIds,
     alerts: supplyAlerts(result),
     flows: planSupplyFlows(scenario, result, depotIds, sectorIds, raided, options),
+    network: supplyNetworkDiagnostics(scenario, depotIds, sectorIds, problem.supply, problem.demand),
   };
 }
 

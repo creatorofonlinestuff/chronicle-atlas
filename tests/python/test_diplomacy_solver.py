@@ -193,3 +193,21 @@ def test_bargaining_marks_frontier_points():
     assert endpoint["onFrontier"] is True
 
 BILATERAL = [{"a": 0, "b": 10}, {"a": 8, "b": 4}, {"a": 10, "b": 0}]
+
+
+def test_weighted_nash_fixture():
+    # Same fixture as src/sim/diplomacyBargaining.test.ts: weights [4, 1] -> (8, 4).
+    res = ds.weighted_nash_bargaining(BILATERAL, {"a": 0, "b": 0}, [4, 1])
+    assert res["method"] == "weighted-nash"
+    assert abs(res["point"]["a"] - 8.0) < 1e-6
+    assert abs(res["point"]["b"] - 4.0) < 1e-6
+    assert res["weights"] == {"a": 4.0, "b": 1.0}
+
+
+def test_weighted_nash_rejects_bad_weights():
+    import pytest
+
+    with pytest.raises(ValueError):
+        ds.weighted_nash_bargaining(BILATERAL, {"a": 0, "b": 0}, [0, 1])
+    with pytest.raises(ValueError):
+        ds.weighted_nash_bargaining(BILATERAL, {"a": 0, "b": 0}, [1, float("nan")])

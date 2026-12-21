@@ -18,7 +18,7 @@
  * tie-breaking and 1e-12 tolerances.
  */
 
-export type BargainMethod = 'nash' | 'kalai-smorodinsky';
+export type BargainMethod = 'nash' | 'kalai-smorodinsky' | 'weighted-nash';
 
 export interface PayoffPoint {
   a: number;
@@ -36,6 +36,8 @@ export interface BargainResult {
   ideal: PayoffPoint;
   pareto: PayoffPoint[];
   onFrontier: boolean;
+  /** Present on weighted-Nash results. */
+  weights?: { a: number; b: number };
 }
 
 export interface BargainingLeverage {
@@ -96,7 +98,11 @@ export interface DiplomacySolution {
   leverage: BargainingLeverage;
   nash: BargainResult | null;
   kalaiSmorodinsky: BargainResult | null;
+  weightedNash: BargainResult | null;
   thresholds: Record<string, number>;
+  shapley: Record<string, number>;
+  core: CoreCheck;
+  nucleolus: Record<string, number> | null;
   evaluated: number;
 }
 
@@ -528,6 +534,15 @@ export function solveDiplomacyBargaining(input: DiplomacyInput): DiplomacySoluti
   const thresholds = Object.fromEntries(
     factions.map((faction, position) => [faction.id, defectionThreshold(faction, leverage, position, count)]),
   );
+  const playerIds = factions.map((faction) => faction.id);
+  const characteristic = coalitionCharacteristic(input);
+  const shapley = shapleyValue(playerIds, characteristic);
+  const core = coreStability(playerIds, characteristic, shapley);
+  const nucleolusValue = count <= 4 ? nucleolus(playerIds, characteristic) : null;
+  const weights: [number, number] = [
+    Math.max(0.1, Math.sqrt(Math.max(0, pair[0].military)) * (0.5 + pair[0].resolve)),
+    Math.max(0.1, Math.sqrt(Math.max(0, pair[1].military)) * (0.5 + pair[1].resolve)),
+  ];
 
   return {
     outcomes,
@@ -535,15 +550,304 @@ export function solveDiplomacyBargaining(input: DiplomacyInput): DiplomacySoluti
     leverage,
     nash: nashBargaining(pairFrontier, pairDisagreement),
     kalaiSmorodinsky: kalaiSmorodinsky(pairFrontier, pairDisagreement),
+    weightedNash: weightedNashBargaining(pairFrontier, pairDisagreement, weights),
     thresholds,
+    shapley,
+    core,
+    nucleolus: nucleolusValue,
     evaluated: outcomes.length,
+  };
+}
+
+/** Weighted Nash solution: maximize Π (u_i − d_i)^α_i on the frontier. */
+export function weightedNashBargaining(
+  frontier: PayoffPoint[],
+  disagreement: PayoffPoint,
+  weights: [number, number] = [1, 1],
+): BargainResult | null {
+  const [alpha, beta] = weights;
+  if (!Number.isFinite(alpha) || !Number.isFinite(beta) || alpha <= 0 || beta <= 0) {
+    throw new Error('Nash weights must be positive and finite');
+  }
+  const pareto = paretoFrontier(frontier);
+  if (pareto.length === 0) return null;
+  const holder: { best: { point: PayoffPoint; score: number } | null } = { best: null };
+  const consider = (point: PayoffPoint) => {
+    const ga = point.a - disagreement.a;
+    const gb = point.b - disagreement.b;
+    if (ga <= 0 || gb <= 0) return;
+    const score = alpha * Math.log(ga) + beta * Math.log(gb);
+    if (!holder.best || score > holder.best.score + 1e-12) {
+      holder.best = { point: { a: point.a, b: point.b }, score };
+    }
+  };
+  pareto.forEach(consider);
+  for (let i = 1; i < pareto.length; i++) {
+    const da = pareto[i - 1].a - disagreement.a;
+    const db = pareto[i - 1].b - disagreement.b;
+    const stepA = pareto[i].a - pareto[i - 1].a;
+    const stepB = pareto[i].b - pareto[i - 1].b;
+    const denominator = stepA * stepB * (alpha + beta);
+    if (Math.abs(denominator) < 1e-15) continue;
+    const t = -(alpha * stepA * db + beta * stepB * da) / denominator;
+    if (t > 0 && t < 1) consider({ a: da + t * stepA + disagreement.a, b: db + t * stepB + disagreement.b });
+  }
+  if (!holder.best) return null;
+  return {
+    ...result('weighted-nash', holder.best.point, disagreement, idealPoint(pareto), pareto),
+    weights: { a: alpha, b: beta },
+  };
+}
+
+function popcount(mask: number): number {
+  let count = 0;
+  let value = mask;
+  while (value) {
+    value &= value - 1;
+    count++;
+  }
+  return count;
+}
+
+/** Exact Shapley value φ_i = Σ_{S⊆N\{i}} |S|!(n-|S|-1)!/n! · (v(S∪i) − v(S)). */
+export function shapleyValue(
+  players: string[],
+  characteristic: (coalition: string[]) => number,
+): Record<string, number> {
+  const n = players.length;
+  if (n === 0) throw new Error('Shapley needs at least one player');
+  if (new Set(players).size !== n) throw new Error('Shapley players must be unique');
+  if (n > 10) throw new Error('Shapley is capped at ten players');
+  const size = 1 << n;
+  const values = new Float64Array(size);
+  for (let mask = 0; mask < size; mask++) {
+    const coalition = players.filter((_, index) => mask & (1 << index));
+    const value = characteristic(coalition);
+    if (!Number.isFinite(value)) throw new Error('characteristic function must be finite');
+    values[mask] = value;
+  }
+  const factorial = (k: number): number => {
+    let product = 1;
+    for (let i = 2; i <= k; i++) product *= i;
+    return product;
+  };
+  const denominator = factorial(n);
+  const result: Record<string, number> = {};
+  players.forEach((player, index) => {
+    let total = 0;
+    for (let mask = 0; mask < size; mask++) {
+      if (mask & (1 << index)) continue;
+      const weight = (factorial(popcount(mask)) * factorial(n - popcount(mask) - 1)) / denominator;
+      total += weight * (values[mask | (1 << index)] - values[mask]);
+    }
+    result[player] = total;
+  });
+  return result;
+}
+
+export interface CoreCheck {
+  stable: boolean;
+  /** Largest excess v(C) − x(C) over proper coalitions. */
+  excess: number;
+  efficiencyGap: number;
+  blocking: { coalition: string[]; value: number; allocated: number; excess: number }[];
+}
+
+/** Check the core: no coalition can do better by breaking away. */
+export function coreStability(
+  players: string[],
+  characteristic: (coalition: string[]) => number,
+  allocation: Record<string, number>,
+): CoreCheck {
+  const n = players.length;
+  if (n === 0) throw new Error('core check needs at least one player');
+  const full = (1 << n) - 1;
+  const blocking: CoreCheck['blocking'] = [];
+  let excess = Number.NEGATIVE_INFINITY;
+  for (let mask = 1; mask < full; mask++) {
+    const coalition = players.filter((_, index) => mask & (1 << index));
+    const value = characteristic(coalition);
+    const allocated = coalition.reduce((sum, player) => sum + (allocation[player] ?? 0), 0);
+    const difference = value - allocated;
+    excess = Math.max(excess, difference);
+    if (difference > 1e-9) blocking.push({ coalition, value, allocated, excess: difference });
+  }
+  blocking.sort(
+    (a, b) => b.excess - a.excess || a.coalition.length - b.coalition.length || a.coalition.join(',').localeCompare(b.coalition.join(',')),
+  );
+  const total = players.reduce((sum, player) => sum + (allocation[player] ?? 0), 0);
+  return {
+    stable: blocking.length === 0,
+    excess: Number.isFinite(excess) ? excess : 0,
+    efficiencyGap: characteristic(players) - total,
+    blocking,
+  };
+}
+
+function solveLinear(matrix: number[][], rhs: number[]): number[] | null {
+  const n = matrix.length;
+  if (n === 0 || matrix.some((row) => row.length !== n) || rhs.length !== n) {
+    throw new Error('linear system must be square');
+  }
+  const work = matrix.map((row, index) => [...row, rhs[index]]);
+  for (let column = 0; column < n; column++) {
+    let pivot = column;
+    for (let row = column + 1; row < n; row++) {
+      if (Math.abs(work[row][column]) > Math.abs(work[pivot][column])) pivot = row;
+    }
+    if (Math.abs(work[pivot][column]) < 1e-12) return null;
+    [work[column], work[pivot]] = [work[pivot], work[column]];
+    const divisor = work[column][column];
+    for (let j = column; j <= n; j++) work[column][j] /= divisor;
+    for (let row = 0; row < n; row++) {
+      if (row === column) continue;
+      const factor = work[row][column];
+      if (factor === 0) continue;
+      for (let j = column; j <= n; j++) work[row][j] -= factor * work[column][j];
+    }
+  }
+  return work.map((row) => row[n]);
+}
+
+function* combinations(items: number[], k: number): Generator<number[]> {
+  if (k === 0) {
+    yield [];
+    return;
+  }
+  if (items.length < k) return;
+  const [first, ...rest] = items;
+  for (const tail of combinations(rest, k - 1)) yield [first, ...tail];
+  yield* combinations(rest, k);
+}
+
+function lexicographicallyLess(a: number[], b: number[]): boolean {
+  const length = Math.min(a.length, b.length);
+  for (let i = 0; i < length; i++) {
+    if (a[i] < b[i] - 1e-9) return true;
+    if (a[i] > b[i] + 1e-9) return false;
+  }
+  return false;
+}
+
+/**
+ * Exact nucleolus for up to four players by lexicographic vertex enumeration.
+ *
+ * Stage 1 solves the least core: every vertex of
+ *   { x : Σx = v(N), x(C) + ε = v(C) for n tight C, x_i ≥ v({i}) }
+ * is enumerated and the largest feasible ε is kept. Stage 2 fixes ε and
+ * enumerates the vertices of the optimal face, choosing the allocation whose
+ * sorted excess vector is lexicographically smallest - the nucleolus.
+ */
+export function nucleolus(
+  players: string[],
+  characteristic: (coalition: string[]) => number,
+): Record<string, number> | null {
+  const n = players.length;
+  if (n < 2) throw new Error('nucleolus needs at least two players');
+  if (n > 4) throw new Error('exact nucleolus is capped at four players');
+  if (new Set(players).size !== n) throw new Error('nucleolus players must be unique');
+  const size = 1 << n;
+  const values = new Float64Array(size);
+  for (let mask = 0; mask < size; mask++) {
+    const coalition = players.filter((_, index) => mask & (1 << index));
+    const value = characteristic(coalition);
+    if (!Number.isFinite(value)) throw new Error('characteristic function must be finite');
+    values[mask] = value;
+  }
+  const full = size - 1;
+  const proper = Array.from({ length: full - 1 }, (_, index) => index + 1);
+  const allocatedIn = (x: number[], mask: number): number =>
+    x.reduce((sum, value, index) => ((mask & (1 << index)) ? sum + value : sum), 0);
+  const efficiencyRow = (): number[] => [...new Array<number>(n).fill(1)];
+  const efficiencyWithEpsilon = (): number[] => [...new Array<number>(n).fill(1), 0];
+
+  let bestEpsilon = Number.NEGATIVE_INFINITY;
+  let vertices: number[][] = [];
+  for (const tight of combinations(proper, n)) {
+    const matrix = [efficiencyWithEpsilon()];
+    const rhs = [values[full]];
+    for (const mask of tight) {
+      const row = new Array<number>(n + 1).fill(0);
+      for (let index = 0; index < n; index++) if (mask & (1 << index)) row[index] = 1;
+      row[n] = 1;
+      matrix.push(row);
+      rhs.push(values[mask]);
+    }
+    const solution = solveLinear(matrix, rhs);
+    if (!solution) continue;
+    const x = solution.slice(0, n);
+    const epsilon = solution[n];
+    if (x.some((value, index) => value < values[1 << index] - 1e-7)) continue;
+    if (proper.some((mask) => allocatedIn(x, mask) + epsilon < values[mask] - 1e-7)) continue;
+    if (epsilon > bestEpsilon + 1e-9) {
+      bestEpsilon = epsilon;
+      vertices = [solution];
+    } else if (Math.abs(epsilon - bestEpsilon) <= 1e-9) {
+      vertices.push(solution);
+    }
+  }
+  if (vertices.length === 0) return null;
+
+  const tightMasks = new Set<number>();
+  for (const vertex of vertices) {
+    const x = vertex.slice(0, n);
+    for (const mask of proper) {
+      if (Math.abs(allocatedIn(x, mask) + bestEpsilon - values[mask]) <= 1e-6) tightMasks.add(mask);
+    }
+  }
+  const tight = [...tightMasks].sort((a, b) => a - b);
+
+  let best: { x: number[]; excess: number[] } | null = null;
+  for (const active of combinations(tight, n - 1)) {
+    const matrix = [efficiencyRow()];
+    const rhs = [values[full]];
+    for (const mask of active) {
+      const row = new Array<number>(n).fill(0);
+      for (let index = 0; index < n; index++) if (mask & (1 << index)) row[index] = 1;
+      matrix.push(row);
+      rhs.push(values[mask] - bestEpsilon);
+    }
+    const solution = solveLinear(matrix, rhs);
+    if (!solution) continue;
+    if (solution.some((value, index) => value < values[1 << index] - 1e-6)) continue;
+    const excess = proper.map((mask) => values[mask] - allocatedIn(solution, mask)).sort((a, b) => b - a);
+    if (excess[0] > bestEpsilon + 1e-6) continue;
+    if (!best || lexicographicallyLess(excess, best.excess)) best = { x: solution, excess };
+  }
+  if (!best) return null;
+  return Object.fromEntries(players.map((player, index) => [player, (best as { x: number[] }).x[index]]));
+}
+
+/** Characteristic function induced by the treaty terms. */
+export function coalitionCharacteristic(input: DiplomacyInput): (coalition: string[]) => number {
+  const leverage = resolveLeverage(input.leverage);
+  const index = new Map(input.factions.map((faction, position) => [faction.id, position]));
+  const byId = new Map(input.factions.map((faction) => [faction.id, faction]));
+  const count = input.factions.length;
+  return (coalition) => {
+    if (coalition.length === 0) return 0;
+    let best = 0;
+    for (const term of input.terms) {
+      let total = 0;
+      for (const id of coalition) {
+        const faction = byId.get(id);
+        if (!faction) continue;
+        total += termPayoff(faction, term, leverage, index.get(id) as number, count);
+      }
+      best = Math.max(best, total);
+    }
+    return best;
   };
 }
 
 export const BARGAINING_EQUATIONS = {
   nash: 'argmax_{u∈F, u≥d} (u_A − d_A)(u_B − d_B)',
+  weightedNash: 'argmax_{u∈F, u≥d} Π_i (u_i − d_i)^{α_i}',
   kalai: '(u_A − d_A)/(max_A − d_A) = (u_B − d_B)/(max_B − d_B)',
   threshold: 'τ = 0.6 + 0.35·max(0, pressure) + 0.4·(1 − supply) + 0.15·min(1, bottlenecks/6) − 0.25·resolve',
   stability: 'stable ⇔ ∀m ∈ C: u_m ≥ d_m + τ_m',
   asymmetry: 'pressure_i = casualtyAsymmetry · direction_i',
+  shapley: 'φ_i = Σ_{S⊆N\\{i}} |S|!(n−|S|−1)!/n! · (v(S∪i) − v(S))',
+  core: 'x(C) ≥ v(C) for every C ⊆ N',
+  nucleolus: 'lex min (v(C) − x(C))_{C⊆N}',
 } as const;

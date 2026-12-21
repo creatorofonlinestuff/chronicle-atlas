@@ -552,6 +552,18 @@ export function GrandStrategy({
                   {supply.flows.length} routed corridors · mean delivered cost {meanCost.toFixed(1)}
                 </p>
                 <p className="muted small">
+                  Max-flow {supply.network.maxFlow.toFixed(1)} · throughput {pct(supply.network.throughput)} ·
+                  min-cut {supply.network.minCutCorridorIds.length} corridor
+                  {supply.network.minCutCorridorIds.length === 1 ? '' : 's'}
+                </p>
+                <div className="strategy-invariants">
+                  {supply.network.minCutCorridorIds.slice(0, 4).map((id) => (
+                    <Tooltip key={id} label="Corridor crossing the minimum cut">
+                      <Badge variant="gold">{id}</Badge>
+                    </Tooltip>
+                  ))}
+                </div>
+                <p className="muted small">
                   <code>{SUPPLY_EQUATIONS.sinkhorn}</code>
                 </p>
                 <div className="strategy-invariants">
@@ -643,6 +655,25 @@ export function GrandStrategy({
                   Asymmetry {leverage.casualtyAsymmetry.toFixed(2)} · supply {pct(leverage.supplySatisfaction)} ·
                   bottlenecks {leverage.bottlenecks} · <code>{BARGAINING_EQUATIONS.kalai}</code>
                 </p>
+                <p className="muted small">
+                  Shapley{' '}
+                  {Object.entries(treaty.shapley)
+                    .map(([id, value]) => `${id} ${value.toFixed(1)}`)
+                    .join(' · ')}
+                </p>
+                <div className="strategy-invariants">
+                  <Badge variant={treaty.core.stable ? 'pos' : 'neg'}>
+                    core {treaty.core.stable ? 'stable' : `${treaty.core.blocking.length} blocking`}
+                  </Badge>
+                  {treaty.nucleolus && (
+                    <Badge variant="outline">
+                      nucleolus {Object.values(treaty.nucleolus).map((value) => value.toFixed(1)).join(' / ')}
+                    </Badge>
+                  )}
+                  {treaty.weightedNash && (
+                    <Badge variant="gold">weighted Nash {treaty.weightedNash.point.a.toFixed(1)}</Badge>
+                  )}
+                </div>
               </CardContent>
             </Card>
 

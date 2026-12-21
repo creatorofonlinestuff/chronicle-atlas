@@ -137,3 +137,7 @@ Captured with `scripts/visual-audit.mjs` (Playwright, Chromium) against the prod
 - `desktop-1440x900-26-era-switched.png` - after entering the Mughal-Rajput campaign: masthead title, 1556-1580 range, year 1560, the new hub network, depot markers, OT supply flow lines and the Kalman confidence ellipse.
 - `mobile-390x844-14-era-switcher.png` / `15-era-switched.png` - the same switcher and switch at 390x844.
 - This pass ran against the production preview so the MapLibre worker and WebGL overlay layers render; earlier flat captures were taken against the dev server where the worker is absent.
+
+## 2026-12-21 - Level 10 audit rerun: tensors, max-flow and coalition stability
+
+`scripts/visual-audit.mjs` was rerun against the production preview at `1440x900` and `390x844` and closed with **AUDIT CLEAN: no console or page errors**. The captures refresh the existing Level 9 files (era switcher, switched era, treaty desk); no new file names were produced, and the tracked captures were left at their committed versions to keep the archive append-only. The new readouts exercised in the pass: the per-era tensor eigen label in the switcher, the Sinkhorn max-flow/min-cut line, and the Shapley / core / nucleolus rows in the treaty desk.

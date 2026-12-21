@@ -12,15 +12,15 @@ Chronicle · Atlas - a zero-login, local-first counterfactual cartography studio
 npm install
 npm run dev        # Vite dev server
 npm run typecheck  # tsc --noEmit
-npm test           # Vitest (434 tests)
+npm test           # Vitest (466 tests)
 npm run build      # typecheck + vite build + copy MapLibre worker
 npm run preview    # serve dist at http://localhost:4173
-npm run test:py    # python -m pytest tests/python -q (75 tests)
+npm run test:py    # python -m pytest tests/python -q (77 tests)
 npm run test:go    # go test ./go-tests/... (34 tests; needs Go)
 npm run test:rust  # cargo test --manifest-path rust-timeline/Cargo.toml (9 tests; needs Rust)
 ```
 
-Always run `npm run typecheck` and `npm test` before claiming a front-end change is done. Go and Rust are not installed on this machine - say so explicitly rather than pretending those suites ran.
+Always run `npm run typecheck` and `npm test` before claiming a front-end change is done. The Go and Rust suites are `npm run test:go` and `npm run test:rust`; they run whenever the toolchains are on PATH (both are available in this environment), otherwise say so explicitly rather than pretending those suites ran.
 
 ## Routes
 
@@ -79,7 +79,7 @@ Verify locally first with `npm run build; npm run preview` (http://localhost:417
 
 ## Current test tallies
 
-Vitest 434, pytest 75, Go 34, Rust 9. Go and Rust need toolchains that are not installed here, so Vitest and pytest are the locally verifiable gates.
+Vitest 466, pytest 77, Go 34, Rust 9.
 
 ## Level 7 additions
 
@@ -103,3 +103,10 @@ Vitest 434, pytest 75, Go 34, Rust 9. Go and Rust need toolchains that are not i
 - **Diplomacy bargaining** (`src/sim/diplomacyBargaining.ts`) - Nash and Kalai-Smorodinsky solutions over a Pareto frontier, plus a coalition solver with defection thresholds fed by live Lanchester casualty asymmetry, Sinkhorn bottlenecks and grand-strategy resolve. Mirrored in `api/py/diplomacy_solver.py` (`pareto_frontier`, `nash_bargaining`, `kalai_smorodinsky`; optional `bargaining` field on the existing route). The GrandStrategy Logistics tab shows the treaty desk.
 - **Multi-era campaigns** (`src/data/eraScenarios.ts`, `src/sim/eraCampaigns.ts`) - three complete scenarios (1560s Mughal-Rajput, 1760s Deccan-Maratha, 1914 rail mobilization) with distinct terrain-friction tensors, supply-capacity multipliers and archival corpora. They are registered in `SCENARIOS`; the Era & Timeline sheet switches between them and `supplyReport` receives the era friction/capacity.
 - **Blueprint 06** - `docs/modules/06-diplomacy-and-multi-era.md` documents the contracts, equations, code and invariants for both modules.
+
+## Level 10 additions
+
+- **Max-flow / min-cut** (`src/lib/graph/maxFlow.ts`) - Dinic blocking flow and Edmonds-Karp, residual min-cut recovery, validated capacities. `supplyNetworkDiagnostics` in `supplyTransport.ts` turns the theater into source → depots → corridors → sectors → sink and reports throughput and the cut corridors.
+- **Anisotropic friction tensor** (`src/lib/graph/frictionTensor.ts`) - SPD 2x2 tensor field `G(x,y)`, Sylvester validation, Cholesky/eigen decomposition, geodesic length `∫√(γ̇ᵀGγ̇)ds` by midpoint quadrature, metric ellipse and per-corridor anisotropy factors. Each era campaign carries its own tensor; `eraSupplyOptions` feeds the factors to the Sinkhorn allocator.
+- **Bargaining and coalition stability** (`src/sim/diplomacyBargaining.ts`) - weighted Nash `argmax Π(u_i − d_i)^α_i`, exact Shapley values, core blocking-coalition checks and an exact nucleolus for ≤4 players by lexicographic vertex enumeration. The treaty desk shows the Shapley split, core status, nucleolus and weighted Nash point. Python mirror: `weighted_nash_bargaining` in `api/py/diplomacy_solver.py`.
+- **Native verification** - Go (`go vet ./... && go test ./...`) and Rust (`cargo test`) run locally alongside Vitest and pytest.

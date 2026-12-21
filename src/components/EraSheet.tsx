@@ -1,7 +1,7 @@
 import { GitBranch, Hourglass, Landmark, Newspaper, TrendingUp } from 'lucide-react';
 import type { DecisionChoice, EventPin, Scenario } from '../data/types';
 import type { ReplayDiagnostics } from '../sim/replay';
-import { eraFrictionLabel, type EraCampaign } from '../sim/eraCampaigns';
+import { eraFrictionLabel, eraTensorLabel, type EraCampaign } from '../sim/eraCampaigns';
 import { TimelineScrubber } from './TimelineScrubber';
 import { Badge } from './ui/badge';
 import { Sheet, SheetContent } from './ui/sheet';
@@ -82,7 +82,9 @@ export function EraSheet(props: EraSheetProps) {
                 <Badge variant="outline">supply ×{campaign.supplyCapacity.toFixed(2)}</Badge>
                 <Badge variant="outline">{campaign.corpusLabel}</Badge>
               </div>
-              <code className="era-campaign-friction">{eraFrictionLabel(campaign)}</code>
+              <code className="era-campaign-friction">
+                {eraFrictionLabel(campaign)} · {eraTensorLabel(campaign)}
+              </code>
               <button type="button" className="secondary-button" onClick={() => props.onEnterEra(campaign.id)}>
                 {campaign.id === props.activeEraId ? 'Return to campaign' : 'Enter campaign'}
               </button>

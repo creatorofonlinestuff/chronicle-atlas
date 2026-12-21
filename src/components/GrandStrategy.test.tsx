@@ -62,5 +62,8 @@ describe('GrandStrategy analysis', () => {
     expect(screen.getByText('Sinkhorn supply transport')).toBeInTheDocument();
     expect(screen.getByText('Treaty desk')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Signal intercept' })).toBeInTheDocument();
+    expect(screen.getByText(/Max-flow/)).toBeInTheDocument();
+    expect(screen.getByText(/Shapley/)).toBeInTheDocument();
+    expect(screen.getByText(/core stable|core \d+ blocking/)).toBeInTheDocument();
   });
 });

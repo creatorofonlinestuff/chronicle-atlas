@@ -521,3 +521,12 @@ def nash_bargaining(frontier, disagreement):
 npx vitest run src/sim/diplomacyBargaining.test.ts src/sim/eraCampaigns.test.ts src/data/eraScenarios.test.ts --reporter=dot --silent
 python -m pytest tests/python/test_diplomacy_solver.py -q
 ```
+
+## Level 10 extensions: weighted Nash, Shapley and the nucleolus
+
+- **Weighted Nash** (`weightedNashBargaining`) maximises `?_i (u_i - d_i)^{a_i}` on each frontier segment. With `a = ß` it reproduces Nash; the shared fixture (`frontier [(0,10),(8,4),(10,0)]`, `d = (0,0)`, weights `[4,1]`) returns `(8,4)` in both TypeScript and `api/py/diplomacy_solver.py::weighted_nash_bargaining`.
+- **Shapley value** (`shapleyValue`) is exact over the `2^n` coalition values, `f_i = S_{S?N\{i}} |S|!(n-|S|-1)!/n! · (v(S?i) - v(S))`, and is efficient by construction.
+- **Core check** (`coreStability`) reports every blocking coalition with `v(C) - x(C) > 0`, the maximum excess and the efficiency gap.
+- **Nucleolus** (`nucleolus`) is exact for up to four players: stage 1 enumerates all vertices of the `(x, e)` polytope to find the least core `e*`; stage 2 enumerates vertices of the optimal face and keeps the allocation whose sorted excess vector is lexicographically smallest.
+
+Invariants (`diplomacyBargaining.test.ts`): weighted Nash shifts toward the heavier player and recovers Nash at equal weights; Shapley is efficient and symmetric on `v(C)=|C|²`, gives a dummy its marginal, and validates players; the core flags the three blocking pairs of the majority game and is stable on the convex game; the nucleolus is `(3,3,3)`, `(5,5)` and `(1/3,1/3,1/3)` on the symmetric, two-player and majority games; the exact computation is capped at four players.

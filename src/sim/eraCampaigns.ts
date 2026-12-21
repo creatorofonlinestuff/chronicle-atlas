@@ -8,6 +8,12 @@
 
 import type { CorridorMode } from '../data/types';
 import { ERA_SCENARIOS, ERA_SCENARIO_BY_ID } from '../data/eraScenarios';
+import {
+  FrictionTensor,
+  corridorFrictionFactors,
+  tensorLabel,
+  type Tensor2,
+} from '../lib/graph/frictionTensor';
 
 export interface EraCampaign {
   id: string;
@@ -18,6 +24,8 @@ export interface EraCampaign {
   terrainFriction: Record<CorridorMode, number>;
   supplyCapacity: number;
   corpusLabel: string;
+  /** Symmetric positive-definite anisotropy tensor for this era. */
+  frictionTensor: Tensor2;
 }
 
 export const ERA_CAMPAIGNS: EraCampaign[] = [
@@ -30,6 +38,7 @@ export const ERA_CAMPAIGNS: EraCampaign[] = [
     terrainFriction: { road: 1, rail: 1.25, river: 0.85, canal: 1.1, sea: 1.4 },
     supplyCapacity: 0.85,
     corpusLabel: 'Mughal chronicles & Rajput treaties',
+    frictionTensor: { xx: 1.15, xy: 0.2, yy: 0.9 },
   },
   {
     id: 'deccan-1760',
@@ -40,6 +49,7 @@ export const ERA_CAMPAIGNS: EraCampaign[] = [
     terrainFriction: { road: 1.25, rail: 1.3, river: 0.75, canal: 1.1, sea: 1.15 },
     supplyCapacity: 0.72,
     corpusLabel: 'Peshwa daptar & Deccan bakhar',
+    frictionTensor: { xx: 1.3, xy: -0.25, yy: 1 },
   },
   {
     id: 'rail-1914',
@@ -50,6 +60,7 @@ export const ERA_CAMPAIGNS: EraCampaign[] = [
     terrainFriction: { road: 0.95, rail: 0.6, river: 1.1, canal: 1.05, sea: 1.3 },
     supplyCapacity: 1.35,
     corpusLabel: 'General staff plans & railway logs',
+    frictionTensor: { xx: 0.7, xy: 0.05, yy: 0.85 },
   },
 ];
 
@@ -70,8 +81,26 @@ export function eraFriction(campaign: EraCampaign, mode: CorridorMode): number {
 export function eraSupplyOptions(campaign: EraCampaign): {
   modeFriction: Record<CorridorMode, number>;
   capacityScale: number;
+  corridorFriction: Record<string, number>;
 } {
-  return { modeFriction: campaign.terrainFriction, capacityScale: campaign.supplyCapacity };
+  const scenario = ERA_SCENARIO_BY_ID[campaign.scenarioId];
+  const corridorFriction = scenario
+    ? corridorFrictionFactors(
+        scenario.hubs,
+        scenario.corridors,
+        FrictionTensor.constant(campaign.frictionTensor),
+      )
+    : {};
+  return {
+    modeFriction: campaign.terrainFriction,
+    capacityScale: campaign.supplyCapacity,
+    corridorFriction,
+  };
+}
+
+/** Compact tensor label for the switcher UI. */
+export function eraTensorLabel(campaign: EraCampaign): string {
+  return tensorLabel(campaign.frictionTensor);
 }
 
 /** Compact tensor label for the switcher UI. */

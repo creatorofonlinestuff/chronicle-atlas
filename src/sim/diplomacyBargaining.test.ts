@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   bargainingLeverage,
+  coreStability,
   defaultTreatyTerms,
   defectionThreshold,
   disagreementUtility,
@@ -9,11 +10,14 @@ import {
   leverageFromLanchester,
   leverageFromSupply,
   nashBargaining,
+  nucleolus,
   paretoFrontier,
   resolveLeverage,
+  shapleyValue,
   solveCoalition,
   solveDiplomacyBargaining,
   treatyFrontier,
+  weightedNashBargaining,
   type FactionStrength,
 } from './diplomacyBargaining';
 
@@ -234,5 +238,106 @@ describe('coalition solver', () => {
     expect(defaults.map((term) => term.kind)).toEqual(['ceasefire', 'transit', 'alliance']);
     expect(defaults.every((term) => Object.keys(term.transfers).length > 0)).toBe(true);
     expect(defaultTreatyTerms([])).toEqual([]);
+  });
+});
+
+describe('weighted Nash', () => {
+  const frontier = [
+    { a: 0, b: 10 },
+    { a: 8, b: 4 },
+    { a: 10, b: 0 },
+  ];
+
+  it('shifts the solution toward the heavier player', () => {
+    const plain = nashBargaining(frontier, { a: 0, b: 0 });
+    const weighted = weightedNashBargaining(frontier, { a: 0, b: 0 }, [4, 1]);
+    expect(weighted).not.toBeNull();
+    expect(weighted?.method).toBe('weighted-nash');
+    expect(weighted?.weights).toEqual({ a: 4, b: 1 });
+    expect(weighted!.point.a).toBeGreaterThan(plain!.point.a);
+    expect(weighted!.point.b).toBeLessThan(plain!.point.b);
+    // Pinned for Python parity (tests/python/test_diplomacy_solver.py).
+    expect(weighted!.point.a).toBeCloseTo(8, 6);
+    expect(weighted!.point.b).toBeCloseTo(4, 6);
+  });
+
+  it('recovers Nash at equal weights and rejects bad weights', () => {
+    const plain = nashBargaining(frontier, { a: 0, b: 0 });
+    const weighted = weightedNashBargaining(frontier, { a: 0, b: 0 }, [1, 1]);
+    expect(weighted?.point.a).toBeCloseTo(plain!.point.a, 6);
+    expect(weighted?.point.b).toBeCloseTo(plain!.point.b, 6);
+    expect(() => weightedNashBargaining(frontier, { a: 0, b: 0 }, [0, 1])).toThrow(/positive/);
+    expect(() => weightedNashBargaining(frontier, { a: 0, b: 0 }, [1, Number.NaN])).toThrow(/positive/);
+  });
+});
+
+describe('Shapley value and core', () => {
+  it('is efficient and symmetric on a symmetric game', () => {
+    const players = ['a', 'b', 'c'];
+    const characteristic = (coalition: string[]) => coalition.length ** 2;
+    const phi = shapleyValue(players, characteristic);
+    expect(phi.a).toBeCloseTo(3, 9);
+    expect(phi.b).toBeCloseTo(3, 9);
+    expect(phi.c).toBeCloseTo(3, 9);
+    expect(phi.a + phi.b + phi.c).toBeCloseTo(characteristic(players), 9);
+  });
+
+  it('gives a dummy player its marginal contribution', () => {
+    const characteristic = (coalition: string[]) =>
+      (coalition.includes('king') ? 10 : 0) + coalition.filter((id) => id === 'pawn').length * 2;
+    const phi = shapleyValue(['king', 'pawn'], characteristic);
+    expect(phi.king).toBeCloseTo(10, 9);
+    expect(phi.pawn).toBeCloseTo(2, 9);
+  });
+
+  it('validates the player list', () => {
+    expect(() => shapleyValue([], () => 0)).toThrow(/at least one/);
+    expect(() => shapleyValue(['a', 'a'], () => 0)).toThrow(/unique/);
+    expect(() => shapleyValue(Array.from({ length: 11 }, (_, i) => `p${i}`), () => 0)).toThrow(/ten players/);
+    expect(() => shapleyValue(['a'], () => Number.NaN)).toThrow(/finite/);
+  });
+
+  it('detects blocking coalitions outside the core', () => {
+    const players = ['a', 'b', 'c'];
+    const majority = (coalition: string[]) => (coalition.length >= 2 ? 1 : 0);
+    const unstable = coreStability(players, majority, { a: 1 / 3, b: 1 / 3, c: 1 / 3 });
+    expect(unstable.stable).toBe(false);
+    expect(unstable.blocking).toHaveLength(3);
+    expect(unstable.blocking[0].coalition).toHaveLength(2);
+    expect(unstable.excess).toBeCloseTo(1 / 3, 9);
+
+    const convex = (coalition: string[]) => coalition.length ** 2;
+    const stable = coreStability(players, convex, shapleyValue(players, convex));
+    expect(stable.stable).toBe(true);
+    expect(stable.blocking).toEqual([]);
+    expect(stable.efficiencyGap).toBeCloseTo(0, 9);
+  });
+});
+
+describe('nucleolus', () => {
+  it('is the symmetric center for a symmetric game', () => {
+    const result = nucleolus(['a', 'b', 'c'], (coalition) => coalition.length ** 2);
+    expect(result).not.toBeNull();
+    expect(result?.a).toBeCloseTo(3, 6);
+    expect(result?.b).toBeCloseTo(3, 6);
+    expect(result?.c).toBeCloseTo(3, 6);
+  });
+
+  it('splits a two-player surplus equally', () => {
+    const result = nucleolus(['a', 'b'], (coalition) => (coalition.length === 2 ? 10 : 0));
+    expect(result?.a).toBeCloseTo(5, 6);
+    expect(result?.b).toBeCloseTo(5, 6);
+  });
+
+  it('balances the three-player majority game', () => {
+    const result = nucleolus(['a', 'b', 'c'], (coalition) => (coalition.length >= 2 ? 1 : 0));
+    expect(result).not.toBeNull();
+    for (const value of Object.values(result!)) expect(value).toBeCloseTo(1 / 3, 6);
+  });
+
+  it('caps the exact computation at four players', () => {
+    expect(() => nucleolus(['a'], () => 0)).toThrow(/two players/);
+    expect(() => nucleolus(['a', 'b', 'c', 'd', 'e'], () => 0)).toThrow(/four players/);
+    expect(() => nucleolus(['a', 'a'], () => 0)).toThrow(/unique/);
   });
 });

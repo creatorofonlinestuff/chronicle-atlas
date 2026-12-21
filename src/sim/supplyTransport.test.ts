@@ -7,6 +7,7 @@ import {
   shortestSupplyPath,
   sinkhornTransport,
   supplyAlerts,
+  supplyNetworkDiagnostics,
   supplyProblemFromScenario,
   supplyReport,
 } from './supplyTransport';
@@ -235,5 +236,29 @@ describe('scenario supply routing', () => {
     });
     const total = (cost: number[][]) => cost.flat().reduce((sum, value) => sum + value, 0);
     expect(total(heavy.problem.cost)).toBeGreaterThan(total(base.problem.cost));
+  });
+
+  it('finds the min-cut bottleneck of the supply network', () => {
+    const hubs = [
+      { id: 'a', name: 'A', lon: 0, lat: 0, basePop: 10, baseWealth: 20, kind: 'capital' as const },
+      { id: 'b', name: 'B', lon: 1, lat: 0, basePop: 10, baseWealth: 20, kind: 'city' as const },
+      { id: 'c', name: 'C', lon: 2, lat: 0, basePop: 10, baseWealth: 20, kind: 'fort' as const },
+    ];
+    const corridors = [
+      { id: 'ab', from: 'a', to: 'b', mode: 'road' as const, lengthKm: 10, capacity: 5, tariff: 0 },
+      { id: 'bc', from: 'b', to: 'c', mode: 'road' as const, lengthKm: 10, capacity: 2, tariff: 0 },
+    ];
+    const diagnostics = supplyNetworkDiagnostics({ hubs, corridors }, ['a'], ['c'], [10], [10]);
+    expect(diagnostics.maxFlow).toBe(2);
+    expect(diagnostics.minCutCapacity).toBe(2);
+    expect(diagnostics.minCutCorridorIds).toEqual(['bc']);
+    expect(diagnostics.throughput).toBeCloseTo(0.2, 9);
+  });
+
+  it('includes max-flow diagnostics in the supply report', () => {
+    const report = supplyReport(scenario);
+    expect(report.network.maxFlow).toBeGreaterThan(0);
+    expect(report.network.minCutCapacity).toBeCloseTo(report.network.maxFlow, 6);
+    expect(report.network.throughput).toBeGreaterThan(0);
   });
 });

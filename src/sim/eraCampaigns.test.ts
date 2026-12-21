@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { ERA_SCENARIO_BY_ID } from '../data/eraScenarios';
+import { isSpd } from '../lib/graph/frictionTensor';
 import {
   ERA_CAMPAIGNS,
   ERA_CAMPAIGN_BY_ID,
@@ -9,6 +10,7 @@ import {
   eraFrictionLabel,
   eraScenarioRecords,
   eraSupplyOptions,
+  eraTensorLabel,
 } from './eraCampaigns';
 
 describe('era campaigns', () => {
@@ -51,5 +53,22 @@ describe('era campaigns', () => {
     expect(eraFrictionLabel(campaign)).toContain('ro 1.25');
     expect(eraFrictionLabel(campaign)).toContain('ri 0.75');
     expect(eraScenarioRecords()).toHaveLength(3);
+  });
+
+  it('derives a valid SPD tensor per era', () => {
+    expect(
+      new Set(ERA_CAMPAIGNS.map((campaign) => JSON.stringify(campaign.frictionTensor))).size,
+    ).toBe(3);
+    for (const campaign of ERA_CAMPAIGNS) {
+      expect(isSpd(campaign.frictionTensor)).toBe(true);
+      expect(eraTensorLabel(campaign)).toContain('λ');
+      const scenario = ERA_SCENARIO_BY_ID[campaign.scenarioId];
+      const options = eraSupplyOptions(campaign);
+      expect(Object.keys(options.corridorFriction)).toHaveLength(scenario.corridors.length);
+      for (const factor of Object.values(options.corridorFriction)) {
+        expect(factor).toBeGreaterThanOrEqual(0.2);
+        expect(factor).toBeLessThanOrEqual(6);
+      }
+    }
   });
 });
