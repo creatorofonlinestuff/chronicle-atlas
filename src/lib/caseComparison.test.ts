@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { CASE_STUDIES, CASE_STUDY_BY_ID } from '../data/caseStudiesData';
-import { compareCaseStudies, significantTerms } from './caseComparison';
+import {
+  compareCaseStudies,
+  elapsedYears,
+  overlapYears,
+  polityContinuity,
+  significantTerms,
+  structuralParallelism,
+} from './caseComparison';
 
 const plassey = CASE_STUDY_BY_ID['plassey'];
 const constantinople = CASE_STUDY_BY_ID['constantinople-1453'];
@@ -24,9 +31,42 @@ describe('cross-case comparison', () => {
     expect(result.sharedThemes).toEqual(['empires', 'revolutions']);
     expect(result.summary).toContain('Battle of Plassey');
     expect(result.summary).toContain('Fall of Constantinople');
-    expect(result.summary).toContain('304 years apart');
+    expect(result.summary).toContain('304 historical years apart');
     expect(result.tradeNetworkNote).toContain('Battle of Plassey');
     expect(result.historiographyNote).toContain(plassey.historiography.interpretations[0].school);
+    expect(result.distanceYears).toBe(304);
+    expect(result.temporal.later).toBe('a');
+    expect(result.temporal.overlapYears).toBe(0);
+    expect(result.geodesicKm).toBeGreaterThan(3000);
+    expect(result.polityContinuity).toBe('distinct');
+    expect(result.parallelism).toBeGreaterThanOrEqual(0);
+    expect(result.parallelism).toBeLessThanOrEqual(100);
+  });
+
+  it('counts historical years without a year zero', () => {
+    expect(elapsedYears(-1, 1)).toBe(1);
+    expect(elapsedYears(-480, 480)).toBe(959);
+    expect(elapsedYears(-500, -400)).toBe(100);
+    expect(elapsedYears(100, 200)).toBe(100);
+    expect(elapsedYears(5, 5)).toBe(0);
+    expect(elapsedYears(Number.NaN, 5)).toBe(0);
+  });
+
+  it('computes inclusive span overlap', () => {
+    expect(overlapYears(indus, hammurabi)).toBe(0);
+    const salamis = CASE_STUDY_BY_ID['salamis'];
+    const magadha = CASE_STUDY_BY_ID['magadha-rise'];
+    expect(overlapYears(salamis, magadha)).toBe(1);
+    expect(overlapYears(plassey, constantinople)).toBe(0);
+  });
+
+  it('classifies polity continuity and yields a bounded parallelism score', () => {
+    expect(polityContinuity(CASE_STUDY_BY_ID['magadha-rise'], CASE_STUDY_BY_ID['ashoka-kalinga'])).toBe('regional');
+    expect(polityContinuity(CASE_STUDY_BY_ID['kushan-gandhara'], CASE_STUDY_BY_ID['muziris-trade'])).toBe('regional');
+    expect(polityContinuity(plassey, constantinople)).toBe('distinct');
+    const identical = structuralParallelism(indus, indus, 12, 5);
+    expect(identical).toBe(100);
+    expect(structuralParallelism(indus, hammurabi, 0, 0)).toBeLessThan(identical);
   });
 
   it('still produces a useful cross-theme comparison with no shared themes', () => {

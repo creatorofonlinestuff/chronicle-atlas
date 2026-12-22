@@ -195,9 +195,366 @@ pub fn voronoi_areas(sites: &[Site], bbox: (f64, f64, f64, f64), resolution: usi
     areas
 }
 
+// ---------------------------------------------------------------------------
+// Zero-copy spatiotemporal index
+// ---------------------------------------------------------------------------
+
+const GRID_COLS: usize = 12;
+const GRID_ROWS: usize = 6;
+
+fn grid_cell(lon: f64, lat: f64) -> usize {
+    let col = (((lon + 180.0) / 360.0) * GRID_COLS as f64)
+        .floor()
+        .clamp(0.0, (GRID_COLS - 1) as f64) as usize;
+    let row = (((lat + 90.0) / 180.0) * GRID_ROWS as f64)
+        .floor()
+        .clamp(0.0, (GRID_ROWS - 1) as f64) as usize;
+    row * GRID_COLS + col
+}
+
+fn grid_cell_range(bbox: (f64, f64, f64, f64)) -> (usize, usize, usize, usize) {
+    let (min_lon, min_lat, max_lon, max_lat) = if bbox.0 <= bbox.2 && bbox.1 <= bbox.3 {
+        bbox
+    } else {
+        (bbox.2, bbox.3, bbox.0, bbox.1)
+    };
+    let lon = |value: f64| {
+        (((value + 180.0) / 360.0) * GRID_COLS as f64)
+            .floor()
+            .clamp(0.0, (GRID_COLS - 1) as f64) as usize
+    };
+    let lat = |value: f64| {
+        (((value + 90.0) / 180.0) * GRID_ROWS as f64)
+            .floor()
+            .clamp(0.0, (GRID_ROWS - 1) as f64) as usize
+    };
+    (lon(min_lon), lat(min_lat), lon(max_lon), lat(max_lat))
+}
+
+#[allow(clippy::too_many_arguments)]
+fn collect_interval_node(
+    tree: &[f64],
+    order: &[u32],
+    starts: &[f64],
+    ends: &[f64],
+    lons: &[f64],
+    lats: &[f64],
+    bitset: &[u64],
+    node: usize,
+    left: usize,
+    right: usize,
+    limit: usize,
+    lo: f64,
+    bbox: (f64, f64, f64, f64),
+    out: &mut [u32],
+    count: &mut usize,
+) {
+    if left >= limit || tree[node] < lo {
+        return;
+    }
+    if right - left == 1 {
+        let index = order[left] as usize;
+        if ends[index].max(starts[index]) < lo {
+            return;
+        }
+        if bitset[index / 64] & (1u64 << (index % 64)) == 0 {
+            return;
+        }
+        // The grid is only a coarse prefilter; test the exact bbox.
+        if lons[index] < bbox.0 || lons[index] > bbox.2 || lats[index] < bbox.1 || lats[index] > bbox.3 {
+            return;
+        }
+        if *count < out.len() {
+            out[*count] = index as u32;
+            *count += 1;
+        }
+        return;
+    }
+    let mid = (left + right) / 2;
+    collect_interval_node(tree, order, starts, ends, lons, lats, bitset, node * 2, left, mid, limit, lo, bbox, out, count);
+    collect_interval_node(tree, order, starts, ends, lons, lats, bitset, node * 2 + 1, mid, right, limit, lo, bbox, out, count);
+}
+
+/// Preallocated interval segment tree + uniform spatial grid. `query` performs
+/// no heap allocation: every output buffer is sized by `prepare`.
+#[derive(Default)]
+pub struct TimelineIndex {
+    starts: Vec<f64>,
+    ends: Vec<f64>,
+    lons: Vec<f64>,
+    lats: Vec<f64>,
+    order: Vec<u32>,
+    tree: Vec<f64>,
+    tree_size: usize,
+    grid: Vec<Vec<u32>>,
+    bitset: Vec<u64>,
+    out_indices: Vec<u32>,
+    out_lanes: Vec<u32>,
+    lane_ends: Vec<f64>,
+    last_count: usize,
+}
+
+impl TimelineIndex {
+    pub fn prepare(&mut self, count: usize) {
+        if self.starts.len() != count {
+            self.starts.resize(count, 0.0);
+            self.ends.resize(count, 0.0);
+            self.lons.resize(count, 0.0);
+            self.lats.resize(count, 0.0);
+            self.out_indices.resize(count, 0);
+            self.out_lanes.resize(count, 0);
+            self.bitset.resize(count.div_ceil(64).max(1), 0);
+        }
+        if self.lane_ends.capacity() < 8 {
+            self.lane_ends.reserve(8 - self.lane_ends.capacity());
+        }
+        self.last_count = 0;
+    }
+
+    pub fn starts_mut(&mut self) -> &mut [f64] {
+        &mut self.starts
+    }
+    pub fn ends_mut(&mut self) -> &mut [f64] {
+        &mut self.ends
+    }
+    pub fn lons_mut(&mut self) -> &mut [f64] {
+        &mut self.lons
+    }
+    pub fn lats_mut(&mut self) -> &mut [f64] {
+        &mut self.lats
+    }
+    pub fn out_indices(&self) -> &[u32] {
+        &self.out_indices[..self.last_count]
+    }
+    pub fn out_lanes(&self) -> &[u32] {
+        &self.out_lanes[..self.last_count]
+    }
+    pub fn last_count(&self) -> usize {
+        self.last_count
+    }
+
+    pub fn build(&mut self) {
+        let count = self
+            .starts
+            .len()
+            .min(self.ends.len())
+            .min(self.lons.len())
+            .min(self.lats.len());
+        self.order = (0..count as u32).collect();
+        self.order.sort_unstable_by(|a, b| {
+            self.starts[*a as usize]
+                .partial_cmp(&self.starts[*b as usize])
+                .unwrap_or(std::cmp::Ordering::Equal)
+                .then_with(|| a.cmp(b))
+        });
+        self.tree_size = count.next_power_of_two().max(1);
+        self.tree = vec![f64::NEG_INFINITY; self.tree_size * 2];
+        for (position, index) in self.order.iter().enumerate() {
+            let i = *index as usize;
+            self.tree[self.tree_size + position] = self.ends[i].max(self.starts[i]);
+        }
+        for node in (1..self.tree_size).rev() {
+            self.tree[node] = self.tree[node * 2].max(self.tree[node * 2 + 1]);
+        }
+        self.grid = vec![Vec::new(); GRID_COLS * GRID_ROWS];
+        for index in 0..count {
+            let cell = grid_cell(self.lons[index], self.lats[index]);
+            self.grid[cell].push(index as u32);
+        }
+        self.last_count = 0;
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn query(
+        &mut self,
+        start: f64,
+        end: f64,
+        min_lon: f64,
+        min_lat: f64,
+        max_lon: f64,
+        max_lat: f64,
+        lane_count: usize,
+    ) -> usize {
+        if self.order.is_empty() {
+            self.last_count = 0;
+            return 0;
+        }
+        let (lo, hi) = if start <= end { (start, end) } else { (end, start) };
+        if !lo.is_finite() || !hi.is_finite() {
+            self.last_count = 0;
+            return 0;
+        }
+        let bbox = if [min_lon, min_lat, max_lon, max_lat].iter().all(|value| value.is_finite()) {
+            if min_lon <= max_lon && min_lat <= max_lat {
+                (min_lon, min_lat, max_lon, max_lat)
+            } else {
+                (min_lon.min(max_lon), min_lat.min(max_lat), min_lon.max(max_lon), min_lat.max(max_lat))
+            }
+        } else {
+            (-180.0, -90.0, 180.0, 90.0)
+        };
+        if bbox.2 < -180.0 || bbox.0 > 180.0 || bbox.3 < -90.0 || bbox.1 > 90.0 {
+            self.last_count = 0;
+            return 0;
+        }
+        self.bitset.fill(0);
+        let (col0, row0, col1, row1) = grid_cell_range(bbox);
+        for row in row0..=row1 {
+            for col in col0..=col1 {
+                for index in &self.grid[row * GRID_COLS + col] {
+                    self.bitset[*index as usize / 64] |= 1u64 << (*index as usize % 64);
+                }
+            }
+        }
+        let mut low = 0usize;
+        let mut high = self.order.len();
+        while low < high {
+            let mid = (low + high) / 2;
+            if self.starts[self.order[mid] as usize] <= hi {
+                low = mid + 1;
+            } else {
+                high = mid;
+            }
+        }
+        let limit = low;
+        let mut count = 0usize;
+        collect_interval_node(
+            &self.tree,
+            &self.order,
+            &self.starts,
+            &self.ends,
+            &self.lons,
+            &self.lats,
+            &self.bitset,
+            1,
+            0,
+            self.tree_size,
+            limit,
+            lo,
+            bbox,
+            &mut self.out_indices,
+            &mut count,
+        );
+        let lanes = lane_count.max(1);
+        self.lane_ends.clear();
+        self.lane_ends.resize(lanes, f64::NEG_INFINITY);
+        let indices = &self.out_indices[..count];
+        let out_lanes = &mut self.out_lanes[..count];
+        let lane_ends = &mut self.lane_ends;
+        for (position, index) in indices.iter().enumerate() {
+            let year = self.starts[*index as usize];
+            let lane = lane_ends
+                .iter()
+                .position(|last| year - *last >= 1.0)
+                .unwrap_or_else(|| {
+                    lane_ends
+                        .iter()
+                        .enumerate()
+                        .min_by(|a, b| a.1.partial_cmp(b.1).unwrap_or(std::cmp::Ordering::Equal))
+                        .map(|(index, _)| index)
+                        .unwrap_or(0)
+                });
+            lane_ends[lane] = year;
+            out_lanes[position] = lane as u32;
+        }
+        self.last_count = count;
+        count
+    }
+}
+
 #[cfg(feature = "wasm")]
 mod wasm_api {
+    use super::{TimelineIndex, GRID_COLS, GRID_ROWS};
+    use js_sys::{Float64Array, Uint32Array};
+    use std::cell::RefCell;
     use wasm_bindgen::prelude::*;
+
+    thread_local! {
+        static INDEX: RefCell<TimelineIndex> = RefCell::new(TimelineIndex::default());
+    }
+
+    /// Resize the internal input/output buffers once, before handing out views.
+    #[wasm_bindgen]
+    pub fn prepare_events(count: usize) {
+        INDEX.with(|cell| cell.borrow_mut().prepare(count));
+    }
+
+    /// Zero-copy view into WebAssembly linear memory. The caller must fill it
+    /// before the next Wasm call that can reallocate the buffer.
+    #[wasm_bindgen]
+    pub fn starts_view() -> Float64Array {
+        INDEX.with(|cell| {
+            let mut index = cell.borrow_mut();
+            unsafe { Float64Array::view(index.starts_mut()) }
+        })
+    }
+
+    #[wasm_bindgen]
+    pub fn ends_view() -> Float64Array {
+        INDEX.with(|cell| {
+            let mut index = cell.borrow_mut();
+            unsafe { Float64Array::view(index.ends_mut()) }
+        })
+    }
+
+    #[wasm_bindgen]
+    pub fn lons_view() -> Float64Array {
+        INDEX.with(|cell| {
+            let mut index = cell.borrow_mut();
+            unsafe { Float64Array::view(index.lons_mut()) }
+        })
+    }
+
+    #[wasm_bindgen]
+    pub fn lats_view() -> Float64Array {
+        INDEX.with(|cell| {
+            let mut index = cell.borrow_mut();
+            unsafe { Float64Array::view(index.lats_mut()) }
+        })
+    }
+
+    /// Build the interval segment tree and spatial grid after the views are filled.
+    #[wasm_bindgen]
+    pub fn build_index() {
+        INDEX.with(|cell| cell.borrow_mut().build());
+    }
+
+    #[wasm_bindgen]
+    pub fn query_index(
+        start: f64,
+        end: f64,
+        min_lon: f64,
+        min_lat: f64,
+        max_lon: f64,
+        max_lat: f64,
+        lane_count: usize,
+    ) -> u32 {
+        INDEX.with(|cell| {
+            cell.borrow_mut()
+                .query(start, end, min_lon, min_lat, max_lon, max_lat, lane_count) as u32
+        })
+    }
+
+    #[wasm_bindgen]
+    pub fn indices_view() -> Uint32Array {
+        INDEX.with(|cell| {
+            let index = cell.borrow();
+            unsafe { Uint32Array::view(index.out_indices()) }
+        })
+    }
+
+    #[wasm_bindgen]
+    pub fn lanes_view() -> Uint32Array {
+        INDEX.with(|cell| {
+            let index = cell.borrow();
+            unsafe { Uint32Array::view(index.out_lanes()) }
+        })
+    }
+
+    #[wasm_bindgen]
+    pub fn grid_shape() -> Vec<u32> {
+        vec![GRID_COLS as u32, GRID_ROWS as u32]
+    }
 
     #[wasm_bindgen]
     pub fn timeline_hash_wasm(input: &str) -> String {
@@ -342,6 +699,137 @@ mod tests {
         assert_eq!(cluster_lanes(&[], 2.4, 3), Vec::<u32>::new());
         assert_eq!(cluster_lanes(&[f64::NAN, 4.0], 2.4, 2), vec![0, 0]);
         assert_eq!(cluster_lanes(&[1.0, 2.0], 0.0, 0), vec![0, 0]);
+    }
+
+    fn lcg(seed: &mut u64) -> f64 {
+        *seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+        ((*seed >> 11) as f64) / ((1u64 << 53) as f64)
+    }
+
+    fn naive_query(
+        starts: &[f64],
+        ends: &[f64],
+        lons: &[f64],
+        lats: &[f64],
+        lo: f64,
+        hi: f64,
+        bbox: (f64, f64, f64, f64),
+    ) -> Vec<u32> {
+        let mut out = Vec::new();
+        for index in 0..starts.len() {
+            let (a, b) = if starts[index] <= ends[index] {
+                (starts[index], ends[index])
+            } else {
+                (ends[index], starts[index])
+            };
+            if b < lo || a > hi {
+                continue;
+            }
+            if lons[index] < bbox.0 || lons[index] > bbox.2 || lats[index] < bbox.1 || lats[index] > bbox.3 {
+                continue;
+            }
+            out.push(index as u32);
+        }
+        out
+    }
+
+    #[test]
+    fn timeline_index_matches_naive_queries() {
+        let mut seed = 7u64;
+        let count = 500usize;
+        let mut index = TimelineIndex::default();
+        index.prepare(count);
+        for i in 0..count {
+            let anchor = lcg(&mut seed) * 5000.0 - 2800.0;
+            index.starts[i] = anchor;
+            index.ends[i] = anchor + lcg(&mut seed) * 300.0;
+            index.lons[i] = lcg(&mut seed) * 340.0 - 170.0;
+            index.lats[i] = lcg(&mut seed) * 160.0 - 80.0;
+        }
+        index.build();
+        for _ in 0..100 {
+            let lo = lcg(&mut seed) * 5000.0 - 2800.0;
+            let hi = lo + lcg(&mut seed) * 500.0;
+            let min_lon = lcg(&mut seed) * 340.0 - 170.0;
+            let min_lat = lcg(&mut seed) * 160.0 - 80.0;
+            let bbox = (min_lon, min_lat, min_lon + lcg(&mut seed) * 120.0 + 1.0, min_lat + lcg(&mut seed) * 80.0 + 1.0);
+            let count = index.query(lo, hi, bbox.0, bbox.1, bbox.2, bbox.3, 3);
+            let mut expected = naive_query(&index.starts, &index.ends, &index.lons, &index.lats, lo, hi, bbox);
+            let mut actual = index.out_indices().to_vec();
+            expected.sort_unstable();
+            actual.sort_unstable();
+            assert_eq!(actual, expected);
+            assert_eq!(count, actual.len());
+            assert!(index.out_lanes().iter().all(|lane| *lane < 3));
+        }
+    }
+
+    #[test]
+    fn timeline_index_query_does_not_reallocate() {
+        let mut index = TimelineIndex::default();
+        index.prepare(2000);
+        for i in 0..2000 {
+            index.starts[i] = i as f64 - 1000.0;
+            index.ends[i] = i as f64 - 900.0;
+            index.lons[i] = (i as f64 % 360.0) - 180.0;
+            index.lats[i] = (i as f64 % 180.0) - 90.0;
+        }
+        index.build();
+        let capacities = (
+            index.out_indices.capacity(),
+            index.out_lanes.capacity(),
+            index.bitset.capacity(),
+            index.lane_ends.capacity(),
+            index.grid.capacity(),
+            index.tree.capacity(),
+        );
+        for step in 0..200 {
+            index.query(
+                step as f64 * 10.0 - 1000.0,
+                step as f64 * 10.0 - 700.0,
+                -120.0,
+                -60.0,
+                120.0,
+                60.0,
+                4,
+            );
+        }
+        let after = (
+            index.out_indices.capacity(),
+            index.out_lanes.capacity(),
+            index.bitset.capacity(),
+            index.lane_ends.capacity(),
+            index.grid.capacity(),
+            index.tree.capacity(),
+        );
+        assert_eq!(capacities, after, "query must not grow any internal buffer");
+    }
+
+    #[test]
+    fn timeline_index_2000_event_query_budget() {
+        use std::time::Instant;
+        let mut seed = 99u64;
+        let mut index = TimelineIndex::default();
+        index.prepare(2000);
+        for i in 0..2000 {
+            let anchor = lcg(&mut seed) * 4500.0 - 2500.0;
+            index.starts[i] = anchor;
+            index.ends[i] = anchor + lcg(&mut seed) * 500.0;
+            index.lons[i] = lcg(&mut seed) * 340.0 - 170.0;
+            index.lats[i] = lcg(&mut seed) * 160.0 - 80.0;
+        }
+        index.build();
+        let queries = 1000;
+        let clock = Instant::now();
+        let mut total = 0usize;
+        for step in 0..queries {
+            let year = -2600.0 + (step as f64 / queries as f64) * 4591.0;
+            total += index.query(year - 100.0, year + 100.0, 60.0, 5.0, 100.0, 35.0, 3);
+        }
+        let per_query_ms = clock.elapsed().as_secs_f64() * 1000.0 / queries as f64;
+        println!("2000-event query: {per_query_ms:.4} ms/query, {total} total hits");
+        let budget = if cfg!(debug_assertions) { 5.0 } else { 0.4 };
+        assert!(per_query_ms < budget, "{per_query_ms:.4} ms exceeds {budget} ms");
     }
 
     #[test]

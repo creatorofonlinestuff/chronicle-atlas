@@ -5,6 +5,42 @@
  */
 import type { CaseStudy, CaseStudyTheme } from '../data/caseStudies';
 import { formatHistoricalSpan } from '../data/caseStudies';
+import { haversineKm } from './geo';
+
+/**
+ * Elapsed historical years between two signed years, with no year zero.
+ * 1 BCE (-1) to 1 CE (1) is one year, not two.
+ */
+export function elapsedYears(a: number, b: number): number {
+  if (!Number.isFinite(a) || !Number.isFinite(b)) return 0;
+  if (a === b) return 0;
+  if ((a < 0 && b > 0) || (a > 0 && b < 0)) return Math.abs(a - b) - 1;
+  return Math.abs(a - b);
+}
+
+/** Inclusive overlap of two spans in historical years. */
+export function overlapYears(a: CaseStudy, b: CaseStudy): number {
+  const start = Math.max(Math.min(a.span.start, a.span.end), Math.min(b.span.start, b.span.end));
+  const end = Math.min(Math.max(a.span.start, a.span.end), Math.max(b.span.start, b.span.end));
+  if (start >= end) return start === end ? 1 : 0;
+  return elapsedYears(start, end) + 1;
+}
+
+export function polityContinuity(a: CaseStudy, b: CaseStudy): 'same' | 'regional' | 'distinct' {
+  if (a.polity.id === b.polity.id) return 'same';
+  const region = (study: CaseStudy) => study.region.split('·')[0].trim().toLowerCase();
+  return region(a) === region(b) ? 'regional' : 'distinct';
+}
+
+/** Heuristic 0-100, explicitly not a measure of causation. */
+export function structuralParallelism(a: CaseStudy, b: CaseStudy, sharedTerms: number, sharedThemes: number): number {
+  const themeScore = Math.min(1, sharedThemes / 5) * 40;
+  const vocabularyScore = Math.min(1, sharedTerms / 12) * 30;
+  const continuity = polityContinuity(a, b);
+  const polityScore = continuity === 'same' ? 15 : continuity === 'regional' ? 8 : 0;
+  const proximity = Math.max(0, 1 - elapsedYears(a.span.anchor, b.span.anchor) / 2000) * 15;
+  return Math.round(Math.min(100, themeScore + vocabularyScore + polityScore + proximity));
+}
 
 const STOPWORDS = new Set([
   'about', 'after', 'again', 'against', 'among', 'around', 'because', 'became', 'before', 'being',
@@ -40,6 +76,10 @@ export interface CaseComparison {
   aId: string;
   bId: string;
   distanceYears: number;
+  temporal: { overlapYears: number; later: 'a' | 'b' | 'same' };
+  geodesicKm: number;
+  polityContinuity: 'same' | 'regional' | 'distinct';
+  parallelism: number;
   sharedThemes: CaseStudyTheme[];
   sharedTerms: string[];
   summary: string;
@@ -54,7 +94,14 @@ export function compareCaseStudies(a: CaseStudy, b: CaseStudy): CaseComparison {
   const termsB = new Set(significantTerms(dossierText(b)));
   const sharedTerms = [...termsA].filter((term) => termsB.has(term)).sort();
   const sharedThemes = a.themes.filter((theme) => b.themes.includes(theme));
-  const distanceYears = Math.abs(a.span.anchor - b.span.anchor);
+  const distanceYears = elapsedYears(a.span.anchor, b.span.anchor);
+  const temporal = {
+    overlapYears: overlapYears(a, b),
+    later: (a.span.anchor === b.span.anchor ? 'same' : a.span.anchor < b.span.anchor ? 'b' : 'a') as 'a' | 'b' | 'same',
+  };
+  const geodesicKm = Math.round(haversineKm(a.coord, b.coord));
+  const continuity = polityContinuity(a, b);
+  const parallelism = structuralParallelism(a, b, sharedTerms.length, sharedThemes.length);
   const tradeA = a.themes.includes('trade');
   const tradeB = b.themes.includes('trade');
   const schoolsA = a.historiography.interpretations.map((entry) => entry.school);
@@ -72,10 +119,19 @@ export function compareCaseStudies(a: CaseStudy, b: CaseStudy): CaseComparison {
     aId: a.id,
     bId: b.id,
     distanceYears,
+    temporal,
+    geodesicKm,
+    polityContinuity: continuity,
+    parallelism,
     sharedThemes,
     sharedTerms: sharedTerms.slice(0, 12),
     summary: [
-      `${a.title} (${formatHistoricalSpan(a.span)}) and ${b.title} (${formatHistoricalSpan(b.span)}) are ${distanceYears} years apart at their anchors.`,
+      `${a.title} (${formatHistoricalSpan(a.span)}) and ${b.title} (${formatHistoricalSpan(b.span)}) are ${distanceYears} historical years apart at their anchors (no year zero).`,
+      temporal.overlapYears > 0
+        ? `Their spans overlap for ${temporal.overlapYears} year${temporal.overlapYears === 1 ? '' : 's'}.`
+        : 'Their spans do not overlap.',
+      `They are ${geodesicKm.toLocaleString('en-IN')} km apart by great-circle distance and their polity contexts are ${continuity}.`,
+      `Structural parallelism is ${parallelism}/100, a heuristic over shared themes and vocabulary, not proof of a shared cause.`,
       sharedThemes.length
         ? `They share the theme${sharedThemes.length > 1 ? 's' : ''} ${sharedThemes.join(', ')}.`
         : 'They share no theme, so the comparison tests whether a similar mechanism crosses categories.',

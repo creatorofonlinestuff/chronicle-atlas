@@ -168,14 +168,6 @@ function providers(): Provider[] {
   if (gemini && gemini.length >= 20 && !gemini.startsWith('[')) {
     list.push({ name: 'gemini', call: (prompt) => askGemini(gemini, prompt) });
   }
-  const openrouter = process.env.OPENROUTER_API_KEY;
-  if (openrouter) {
-    const model = process.env.OPENROUTER_MODEL || 'openrouter/auto';
-    list.push({
-      name: 'openrouter',
-      call: (prompt) => askChat('https://openrouter.ai/api/v1/chat/completions', openrouter, model, prompt),
-    });
-  }
   const openai = process.env.OPENAI_API_KEY;
   if (openai) {
     const model = process.env.OPENAI_MODEL || 'gpt-4o-mini';
@@ -192,7 +184,42 @@ function providers(): Provider[] {
       call: (prompt) => askChat('https://api.mistral.ai/v1/chat/completions', mistral, model, prompt),
     });
   }
+  const openrouter = process.env.OPENROUTER_API_KEY;
+  if (openrouter) {
+    const model = process.env.OPENROUTER_MODEL || 'openrouter/auto';
+    list.push({
+      name: 'openrouter',
+      call: (prompt) => askChat('https://openrouter.ai/api/v1/chat/completions', openrouter, model, prompt),
+    });
+  }
   return list;
+}
+
+interface Breaker {
+  failures: number;
+  openUntil: number;
+}
+
+// Best-effort circuit breaker. Serverless instances are ephemeral, so this
+// protects warm invocations rather than pretending to be global state.
+const breakers = new Map<string, Breaker>();
+const BREAKER_THRESHOLD = 2;
+const BREAKER_COOLDOWN_MS = 5 * 60 * 1000;
+
+function breakerOpen(name: string, now = Date.now()): boolean {
+  const breaker = breakers.get(name);
+  return Boolean(breaker && breaker.openUntil > now);
+}
+
+function recordProviderFailure(name: string, now = Date.now()): void {
+  const breaker = breakers.get(name) ?? { failures: 0, openUntil: 0 };
+  breaker.failures += 1;
+  if (breaker.failures >= BREAKER_THRESHOLD) breaker.openUntil = now + BREAKER_COOLDOWN_MS;
+  breakers.set(name, breaker);
+}
+
+function recordProviderSuccess(name: string): void {
+  breakers.delete(name);
 }
 
 export default async function handler(req: ApiRequest, res: ApiResponse): Promise<void> {
@@ -211,11 +238,19 @@ export default async function handler(req: ApiRequest, res: ApiResponse): Promis
     return;
   }
   const prompt = buildPrompt(body, context, allowed);
-  const available = providers();
-  let lastReason = available.length ? 'no grounded answer' : 'no provider key is configured';
+  const configured = providers();
+  const available = configured.filter((provider) => !breakerOpen(provider.name));
+  res.setHeader('X-Oracle-Providers', configured.map((provider) => provider.name).join(',') || 'none');
+  res.setHeader('X-Oracle-Open-Breakers', configured.filter((p) => breakerOpen(p.name)).map((p) => p.name).join(',') || 'none');
+  let lastReason = available.length
+    ? 'no grounded answer'
+    : configured.length
+      ? 'every provider circuit breaker is open'
+      : 'no provider key is configured';
   const startedAt = Date.now();
   const deadlineMs = 45000;
   let expired = false;
+  let answeredBy: string | null = null;
   for (const provider of available) {
     let correction = '';
     // One corrective retry per provider, then cascade to the next provider.
@@ -226,11 +261,16 @@ export default async function handler(req: ApiRequest, res: ApiResponse): Promis
       }
       const raw = await provider.call(prompt + correction);
       if (!raw) {
-        lastReason = `${provider.name} returned no response`;
+        lastReason = `${provider.name} returned no response (rate limit, credits or model availability)`;
+        recordProviderFailure(provider.name);
         break;
       }
       const inspection = inspectAnswer(extractJson(raw), context, allowed);
       if (inspection.answer) {
+        recordProviderSuccess(provider.name);
+        answeredBy = provider.name;
+        res.setHeader('X-Oracle-Source', 'oracle');
+        res.setHeader('X-Oracle-Provider', answeredBy);
         res.status(200).json({ source: 'oracle', provider: provider.name, answer: inspection.answer });
         return;
       }
@@ -240,6 +280,8 @@ export default async function handler(req: ApiRequest, res: ApiResponse): Promis
     if (expired) break;
   }
   if (expired) lastReason = `${lastReason} (the 45 second oracle budget expired)`;
+  res.setHeader('X-Oracle-Source', 'archive');
+  res.setHeader('X-Oracle-Provider', answeredBy ?? 'none');
   res.status(200).json({
     source: 'archive',
     answer: null,

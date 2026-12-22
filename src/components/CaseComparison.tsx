@@ -3,6 +3,7 @@ import { ArrowLeft, ArrowLeftRight, MapPin, Sparkles } from 'lucide-react';
 import type { CaseStudy } from '../data/caseStudies';
 import { THEME_META, formatHistoricalSpan } from '../data/caseStudies';
 import { compareCaseStudies } from '../lib/caseComparison';
+import { buildCausalGraph, causalPath } from '../lib/causalGraph';
 import { askHistorian, type HistorianAnswer } from '../lib/historian';
 
 interface CaseComparisonProps {
@@ -59,6 +60,11 @@ export function CaseComparison(props: CaseComparisonProps) {
   const a = props.studies.find((study) => study.id === aId) ?? props.studies[0];
   const b = props.studies.find((study) => study.id === bId) ?? props.studies[1];
   const comparison = useMemo(() => compareCaseStudies(a, b), [a, b]);
+  const graph = useMemo(() => buildCausalGraph(props.studies), [props.studies]);
+  const directEdges = graph.edges.filter(
+    (edge) => (edge.from === a.id && edge.to === b.id) || (edge.from === b.id && edge.to === a.id),
+  );
+  const path = useMemo(() => causalPath(graph, a.id, b.id), [graph, a.id, b.id]);
 
   const compare = async () => {
     setBusy(true);
@@ -129,6 +135,51 @@ export function CaseComparison(props: CaseComparisonProps) {
         <StudyColumn study={a} onFly={props.onFly} />
         <StudyColumn study={b} onFly={props.onFly} />
       </div>
+
+      <section className="compare-matrix-block" aria-label="Comparison matrix">
+        <dl className="compare-matrix">
+          <div>
+            <dt>Elapsed years</dt>
+            <dd className="num">{comparison.distanceYears}</dd>
+          </div>
+          <div>
+            <dt>Temporal overlap</dt>
+            <dd className="num">{comparison.temporal.overlapYears} yrs</dd>
+          </div>
+          <div>
+            <dt>Great-circle</dt>
+            <dd className="num">{comparison.geodesicKm.toLocaleString('en-IN')} km</dd>
+          </div>
+          <div>
+            <dt>Polity context</dt>
+            <dd>{comparison.polityContinuity}</dd>
+          </div>
+          <div>
+            <dt>Parallelism</dt>
+            <dd className="num">{comparison.parallelism}/100</dd>
+          </div>
+        </dl>
+        <div className="compare-meter" aria-hidden="true">
+          <span style={{ width: `${comparison.parallelism}%` }} />
+        </div>
+        <p className="muted small">
+          Parallelism is a heuristic over shared themes, dossier vocabulary, polity context and temporal proximity
+          &mdash; not a causal score. Elapsed years use historical numbering with no year zero.
+        </p>
+        <div className="compare-graph">
+          <p>
+            <b>Causal graph</b>{' '}
+            {directEdges.length
+              ? `Direct edge: ${directEdges.map((edge) => edge.type).join(', ')}.`
+              : 'No direct typed edge between A and B.'}
+          </p>
+          <p>
+            {path && path.length
+              ? `Shortest typed path: ${path.map((edge) => edge.type).join(' \u2192 ')}.`
+              : 'No connected path in the current graph; the comparison remains analytical.'}
+          </p>
+        </div>
+      </section>
 
       <section className="compare-synthesis" aria-label="Synthesis">
         <h3>Synthesis</h3>

@@ -16,6 +16,8 @@ const CACHE = path.join(ROOT, '.cache', 'eras');
 const OUT = path.join(ROOT, 'public', 'data', 'eras');
 const BASE =
   'https://raw.githubusercontent.com/aourednik/historical-basemaps/master/geojson/';
+// Pinned upstream commit for reproducibility (master at build time).
+const SOURCE_COMMIT = '2bc211ee968eef5706857a171e68c199ae47c80f';
 
 // Years chosen to cover 2600 BCE - 1991 CE without shipping the whole dataset.
 const YEARS = [
@@ -176,7 +178,9 @@ async function processYear(year) {
       type: 'Feature',
       properties: {
         label,
+        // NAME is the polity/region, SUBJECTO the power exercising authority.
         polity: subject,
+        suzerain: subject,
         partOf: properties.PARTOF ? String(properties.PARTOF).slice(0, 160) : undefined,
         borderPrecision: Number(properties.BORDERPRECISION) || 1,
         tint: tintFor(subject),
@@ -214,6 +218,8 @@ async function main() {
     generatedAt: new Date().toISOString(),
     source: 'historical-basemaps',
     sourceUrl: 'https://github.com/aourednik/historical-basemaps',
+    sourceCommit: SOURCE_COMMIT,
+    sourceCommitUrl: `https://github.com/aourednik/historical-basemaps/tree/${SOURCE_COMMIT}`,
     license: 'GPL-3.0',
     licenseUrl: 'https://www.gnu.org/licenses/gpl-3.0.html',
     note:

@@ -79,7 +79,7 @@ Verify locally first with `npm run build; npm run preview` (http://localhost:417
 
 ## Current test tallies
 
-Vitest 584, pytest 83, Go 40, Rust 13.
+Vitest 602, pytest 83, Go 40, Rust 16.
 
 ## Level 7 additions
 

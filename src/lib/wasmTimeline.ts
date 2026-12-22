@@ -17,6 +17,102 @@ export interface WasmTimelineModule {
 
 export type TimelineEngine = 'wasm' | 'ts';
 
+/**
+ * Zero-copy extension of the Wasm module. Inputs are written into views over
+ * WebAssembly linear memory; query results are views over preallocated output
+ * buffers. A returned view is valid until the next query.
+ */
+export interface ZeroCopyWasmTimeline extends WasmTimelineModule {
+  prepare_events?: (count: number) => void;
+  starts_view?: () => Float64Array;
+  ends_view?: () => Float64Array;
+  lons_view?: () => Float64Array;
+  lats_view?: () => Float64Array;
+  build_index?: () => void;
+  query_index?: (
+    start: number,
+    end: number,
+    minLon: number,
+    minLat: number,
+    maxLon: number,
+    maxLat: number,
+    laneCount: number,
+  ) => number;
+  indices_view?: () => Uint32Array;
+  lanes_view?: () => Uint32Array;
+}
+
+export interface DatedPoint {
+  start: number;
+  end: number;
+  lon: number;
+  lat: number;
+}
+
+export interface ZeroCopyQuery {
+  count: number;
+  /** Valid until the next query. */
+  indices: Uint32Array;
+  /** Valid until the next query. */
+  lanes: Uint32Array;
+}
+
+export interface ZeroCopyTimeline {
+  size: number;
+  query: (start: number, end: number, bbox?: [number, number, number, number], laneCount?: number) => ZeroCopyQuery;
+}
+
+export function supportsZeroCopy(wasm?: WasmTimelineModule | null): wasm is ZeroCopyWasmTimeline {
+  const candidate = wasm as ZeroCopyWasmTimeline | null | undefined;
+  return Boolean(
+    candidate?.prepare_events &&
+      candidate?.starts_view &&
+      candidate?.ends_view &&
+      candidate?.lons_view &&
+      candidate?.lats_view &&
+      candidate?.build_index &&
+      candidate?.query_index &&
+      candidate?.indices_view &&
+      candidate?.lanes_view,
+  );
+}
+
+/**
+ * Build the Rust interval/grid index once. Returns null when the deployment is
+ * using the TypeScript fallback, so callers keep a deterministic path.
+ */
+export function createZeroCopyTimeline(
+  wasm: WasmTimelineModule | null | undefined,
+  events: DatedPoint[],
+): ZeroCopyTimeline | null {
+  if (!supportsZeroCopy(wasm) || events.length === 0) return null;
+  const module = wasm;
+  module.prepare_events?.(events.length);
+  const starts = module.starts_view?.();
+  const ends = module.ends_view?.();
+  const lons = module.lons_view?.();
+  const lats = module.lats_view?.();
+  if (!starts || !ends || !lons || !lats || starts.length < events.length) return null;
+  for (let index = 0; index < events.length; index += 1) {
+    starts[index] = events[index].start;
+    ends[index] = events[index].end;
+    lons[index] = events[index].lon;
+    lats[index] = events[index].lat;
+  }
+  module.build_index?.();
+  return {
+    size: events.length,
+    query: (start, end, bbox = [-180, -90, 180, 90], laneCount = 3) => {
+      const count = module.query_index?.(start, end, bbox[0], bbox[1], bbox[2], bbox[3], laneCount) ?? 0;
+      return {
+        count,
+        indices: module.indices_view?.() ?? new Uint32Array(0),
+        lanes: module.lanes_view?.() ?? new Uint32Array(0),
+      };
+    },
+  };
+}
+
 function normalisedRange(start: number, end: number): [number, number] {
   if (!Number.isFinite(start) || !Number.isFinite(end)) return [Number.NaN, Number.NaN];
   return start <= end ? [start, end] : [end, start];

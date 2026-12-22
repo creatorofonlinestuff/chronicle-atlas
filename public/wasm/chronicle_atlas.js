@@ -22,6 +22,13 @@ export function branch_divergence_wasm(a, b) {
 }
 
 /**
+ * Build the interval segment tree and spatial grid after the views are filled.
+ */
+export function build_index() {
+    wasm.build_index();
+}
+
+/**
  * @param {Float64Array | number[]} positions
  * @param {number} min_gap
  * @param {number} lane_count
@@ -39,6 +46,14 @@ export function cluster_lanes_wasm(positions, min_gap, lane_count) {
 }
 
 /**
+ * @returns {Float64Array}
+ */
+export function ends_view() {
+    const ret = wasm.ends_view();
+    return ret;
+}
+
+/**
  * @param {Float64Array | number[]} events
  * @param {number} start
  * @param {number} end
@@ -53,6 +68,16 @@ export function events_in_range_wasm(events, start, end) {
     var v4 = getArrayU32FromWasm0(ret[0], ret[1]).slice();
     wasm.__wbindgen_free(ret[0], ret[1] * 4, 4);
     return v4;
+}
+
+/**
+ * @returns {Uint32Array}
+ */
+export function grid_shape() {
+    const ret = wasm.grid_shape();
+    var v1 = getArrayU32FromWasm0(ret[0], ret[1]).slice();
+    wasm.__wbindgen_free(ret[0], ret[1] * 4, 4);
+    return v1;
 }
 
 /**
@@ -74,6 +99,14 @@ export function hash_distance_wasm(a, b) {
     }
     const ret = wasm.hash_distance_wasm(ptr0, len0, ptr1, len1);
     return ret >>> 0;
+}
+
+/**
+ * @returns {Uint32Array}
+ */
+export function indices_view() {
+    const ret = wasm.indices_view();
+    return ret;
 }
 
 /**
@@ -102,6 +135,63 @@ export function intervals_in_range_wasm(starts, ends, year) {
 }
 
 /**
+ * @returns {Uint32Array}
+ */
+export function lanes_view() {
+    const ret = wasm.lanes_view();
+    return ret;
+}
+
+/**
+ * @returns {Float64Array}
+ */
+export function lats_view() {
+    const ret = wasm.lats_view();
+    return ret;
+}
+
+/**
+ * @returns {Float64Array}
+ */
+export function lons_view() {
+    const ret = wasm.lons_view();
+    return ret;
+}
+
+/**
+ * Resize the internal input/output buffers once, before handing out views.
+ * @param {number} count
+ */
+export function prepare_events(count) {
+    wasm.prepare_events(count);
+}
+
+/**
+ * @param {number} start
+ * @param {number} end
+ * @param {number} min_lon
+ * @param {number} min_lat
+ * @param {number} max_lon
+ * @param {number} max_lat
+ * @param {number} lane_count
+ * @returns {number}
+ */
+export function query_index(start, end, min_lon, min_lat, max_lon, max_lat, lane_count) {
+    const ret = wasm.query_index(start, end, min_lon, min_lat, max_lon, max_lat, lane_count);
+    return ret >>> 0;
+}
+
+/**
+ * Zero-copy view into WebAssembly linear memory. The caller must fill it
+ * before the next Wasm call that can reallocate the buffer.
+ * @returns {Float64Array}
+ */
+export function starts_view() {
+    const ret = wasm.starts_view();
+    return ret;
+}
+
+/**
  * @param {string} input
  * @returns {string}
  */
@@ -122,6 +212,19 @@ export function timeline_hash_wasm(input) {
 function __wbg_get_imports() {
     const import0 = {
         __proto__: null,
+        __wbg___wbindgen_throw_4c88d8bf264fd984: function(arg0, arg1) {
+            throw new Error(getStringFromWasm0(arg0, arg1));
+        },
+        __wbindgen_generic_0000000000000001: function(arg0, arg1) {
+            // Cast intrinsic for `Ref(Slice(F64)) -> NamedExternref("Float64Array")`.
+            const ret = getArrayF64FromWasm0(arg0, arg1);
+            return ret;
+        },
+        __wbindgen_generic_0000000000000002: function(arg0, arg1) {
+            // Cast intrinsic for `Ref(Slice(U32)) -> NamedExternref("Uint32Array")`.
+            const ret = getArrayU32FromWasm0(arg0, arg1);
+            return ret;
+        },
         __wbindgen_init_externref_table: function() {
             const table = wasm.__wbindgen_externrefs;
             table.set(0, undefined);
@@ -135,6 +238,11 @@ function __wbg_get_imports() {
         __proto__: null,
         "./chronicle_atlas_bg.js": import0,
     };
+}
+
+function getArrayF64FromWasm0(ptr, len) {
+    ptr = ptr >>> 0;
+    return getFloat64ArrayMemory0().subarray(ptr / 8, ptr / 8 + len);
 }
 
 function getArrayU32FromWasm0(ptr, len) {

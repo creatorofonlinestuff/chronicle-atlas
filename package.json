@@ -15,6 +15,8 @@
     "audit:perf": "node scripts/perf-audit.mjs",
     "build:wasm": "node scripts/build-wasm.mjs",
     "build:eras": "node scripts/build-era-boundaries.mjs",
+    "build:places": "node scripts/build-era-places.mjs",
+    "check:graph": "node scripts/check-graph.mjs && vitest run src/lib/causalGraph.test.ts --reporter=dot",
     "test:py": "python -m pytest tests/python -q",
     "test:go": "go test ./go-tests/...",
     "test:rust": "cargo test --manifest-path rust-timeline/Cargo.toml"

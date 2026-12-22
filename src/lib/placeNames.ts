@@ -107,6 +107,33 @@ export const PLACE_NAME_RECORDS: PlaceNameRecord[] = [
   },
 ];
 
+export interface GazetteerMarker {
+  id: string;
+  name: string;
+  modern: string;
+  since: number;
+  until: number;
+  lon: number;
+  lat: number;
+  note?: string;
+}
+
+/** Expand the curated toponym periods into dated point markers. */
+export function gazetteerMarkers(): GazetteerMarker[] {
+  return PLACE_NAME_RECORDS.flatMap((record) =>
+    record.periods.map((period) => ({
+      id: `${record.id}:${period.start}:${period.end}`,
+      name: period.name,
+      modern: record.modern,
+      since: period.start,
+      until: period.end,
+      lon: record.lon,
+      lat: record.lat,
+      note: period.note,
+    })),
+  );
+}
+
 export function nameAtYear(record: PlaceNameRecord, year: number): PlaceNamePeriod | null {
   return record.periods.find((period) => year >= period.start && year <= period.end) ?? null;
 }

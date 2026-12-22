@@ -10,6 +10,7 @@ import type { IsochroneBand } from '../sim/replay';
 import { type ConfidenceEllipse } from '../sim/reconKalman';
 import type { SupplyFlow } from '../sim/supplyTransport';
 import type { BoundaryCollection } from '../lib/historicalBoundaries';
+import type { HistoricalPlace } from '../lib/historicalPlaces';
 import { bboxForHubs, voronoiGeoJSON, weightedVoronoi } from '../sim/voronoi';
 import {
   entropyHeatmapFeatures,
@@ -71,6 +72,10 @@ interface MapWorkspaceProps {
   caseStudies?: CaseStudyPin[];
   /** Dated OpenHistoricalMap outlines; an empty collection draws nothing. */
   historicalBoundaries?: BoundaryCollection | null;
+  /** Settlement names active at the boundary year. */
+  historicalPlaces?: HistoricalPlace[];
+  /** Great-circle influence arcs for the selected case's Meanwhile links. */
+  historicalArcs?: { id: string; kind: string; coordinates: [number, number][] }[];
   /** Hide the base style's modern political boundaries while the historical overlay is active. */
   hideModernBoundaries?: boolean;
   /**
@@ -94,6 +99,7 @@ interface MapWorkspaceProps {
 interface MapRefs {
   map: MLMap | null;
   markers: Marker[];
+  placeMarkers: Marker[];
   loaded: boolean;
 }
 
@@ -112,7 +118,7 @@ export function MapWorkspace(props: MapWorkspaceProps) {
   const { scenario, sim, ghostSim, ghost, year, pathChoices } = props;
   const overlays: MapOverlays = props.overlays ?? { particles: true, epidemic: false, isochrones: false };
   const containerRef = useRef<HTMLDivElement | null>(null);
-  const refs = useRef<MapRefs>({ map: null, markers: [], loaded: false });
+  const refs = useRef<MapRefs>({ map: null, markers: [], placeMarkers: [], loaded: false });
   const [mapReady, setMapReady] = useState(false);
   const [frozenMap, setFrozenMap] = useState<string | null>(null);
   const callbacks = useRef({
@@ -163,6 +169,33 @@ export function MapWorkspace(props: MapWorkspaceProps) {
     map.on('load', () => {
       refs.current.loaded = true;
       setSources(map);
+      const polityPopup = new maplibregl.Popup({
+        closeButton: false,
+        closeOnClick: false,
+        className: 'polity-popup',
+        maxWidth: '300px',
+      });
+      map.on('mousemove', 'historical-boundaries-fill', (event) => {
+        const feature = event.features?.[0];
+        if (!feature) return;
+        const polity = feature.properties?.polity;
+        const suzerain = feature.properties?.suzerain;
+        const rawSphere = feature.properties?.partOf;
+        const sphere = rawSphere && rawSphere !== polity && rawSphere !== suzerain ? rawSphere : null;
+        const label = feature.properties?.name;
+        if (!label && !polity) return;
+        polityPopup
+          .setLngLat(event.lngLat)
+          .setHTML(
+            [
+              `<b>${escapeHtml(label ?? polity)}</b>`,
+              suzerain ? `<span>Suzerain · ${escapeHtml(suzerain)}</span>` : '',
+              sphere ? `<span>Cultural sphere · ${escapeHtml(sphere)}</span>` : '',
+            ].join(''),
+          )
+          .addTo(map);
+      });
+      map.on('mouseleave', 'historical-boundaries-fill', () => polityPopup.remove());
       // Overlay effects bail out until the style is ready; this state change
       // re-runs them once the sources and layers exist.
       setMapReady(true);
@@ -234,6 +267,8 @@ export function MapWorkspace(props: MapWorkspaceProps) {
       window.removeEventListener('resize', resize);
       refs.current.markers.forEach((m) => m.remove());
       refs.current.markers = [];
+      refs.current.placeMarkers.forEach((m) => m.remove());
+      refs.current.placeMarkers = [];
       refs.current.loaded = false;
       refs.current.map = null;
       map.remove();
@@ -437,6 +472,38 @@ export function MapWorkspace(props: MapWorkspaceProps) {
   useEffect(() => {
     const map = refs.current.map;
     if (!map || !refs.current.loaded) return;
+    const features = (props.historicalArcs ?? []).map((arc) => ({
+      type: 'Feature' as const,
+      properties: { id: arc.id, kind: arc.kind },
+      geometry: { type: 'LineString' as const, coordinates: arc.coordinates },
+    }));
+    setSourceData(map, 'case-arcs', { type: 'FeatureCollection', features });
+  }, [props.historicalArcs, mapReady]);
+
+  useEffect(() => {
+    const map = refs.current.map;
+    if (!map) return;
+    refs.current.placeMarkers.forEach((marker) => marker.remove());
+    refs.current.placeMarkers = [];
+    for (const place of (props.historicalPlaces ?? []).slice(0, 80)) {
+      const element = document.createElement('span');
+      element.className = `historic-place-marker ${place.source === 'chronicle-gazetteer' ? 'gazetteer' : ''}`;
+      element.title = `${place.name}${place.formerNames?.length ? ` (formerly ${place.formerNames.join(', ')})` : ''}${
+        place.modern ? ` · ${place.modern}` : ''
+      }${place.note ? `\n${place.note}` : ''}`;
+      const dot = document.createElement('i');
+      const label = document.createElement('b');
+      label.textContent = place.name;
+      element.append(dot, label);
+      refs.current.placeMarkers.push(
+        new maplibregl.Marker({ element, anchor: 'left' }).setLngLat([place.lon, place.lat]).addTo(map),
+      );
+    }
+  }, [props.historicalPlaces, mapReady]);
+
+  useEffect(() => {
+    const map = refs.current.map;
+    if (!map || !refs.current.loaded) return;
     const wants = Boolean(props.playing) && overlays.particles;
     if (!wants) {
       setSourceData(map, 'flow-particles', EMPTY_FC);
@@ -569,6 +636,23 @@ export function MapWorkspace(props: MapWorkspaceProps) {
   );
 }
 
+function escapeHtml(value: unknown): string {
+  return String(value ?? '').replace(/[&<>"']/g, (character) => {
+    switch (character) {
+      case '&':
+        return '&amp;';
+      case '<':
+        return '&lt;';
+      case '>':
+        return '&gt;';
+      case '"':
+        return '&quot;';
+      default:
+        return '&#39;';
+    }
+  });
+}
+
 function setSourceData(map: MLMap, id: string, data: unknown): void {
   try {
     const src = map.getSource(id) as { setData?: (d: unknown) => void } | undefined;
@@ -596,6 +680,7 @@ function setSources(map: MLMap): void {
   addSource('recon-ellipse', EMPTY_FC);
   addSource('fog-heatmap', EMPTY_FC);
   addSource('historical-boundaries', EMPTY_FC);
+  addSource('case-arcs', EMPTY_FC);
   if (!map.getSource('case-studies')) {
     map.addSource('case-studies', {
       type: 'geojson',
@@ -822,14 +907,61 @@ function setSources(map: MLMap): void {
     },
   });
   addLayer({
-    id: 'historical-boundaries-line',
+    id: 'historical-boundaries-glow',
     type: 'line',
     source: 'historical-boundaries',
+    filter: ['==', ['get', 'borderPrecision'], 1],
+    paint: {
+      'line-color': '#9A3412',
+      'line-width': ['interpolate', ['linear'], ['zoom'], 3, 5, 7, 11],
+      'line-blur': 6,
+      'line-opacity': 0.1,
+    },
+  });
+  addLayer({
+    id: 'historical-boundaries-frontier',
+    type: 'line',
+    source: 'historical-boundaries',
+    filter: ['==', ['get', 'borderPrecision'], 1],
+    paint: {
+      'line-color': '#9A3412',
+      'line-width': ['interpolate', ['linear'], ['zoom'], 3, 0.8, 7, 1.6],
+      'line-dasharray': [0.5, 2.5],
+      'line-opacity': 0.55,
+    },
+  });
+  addLayer({
+    id: 'historical-boundaries-moderate',
+    type: 'line',
+    source: 'historical-boundaries',
+    filter: ['==', ['get', 'borderPrecision'], 2],
+    paint: {
+      'line-color': '#2F5D6B',
+      'line-width': ['interpolate', ['linear'], ['zoom'], 3, 1, 7, 1.9],
+      'line-dasharray': [3, 2],
+      'line-opacity': 0.68,
+    },
+  });
+  addLayer({
+    id: 'historical-boundaries-treaty',
+    type: 'line',
+    source: 'historical-boundaries',
+    filter: ['==', ['get', 'borderPrecision'], 3],
     paint: {
       'line-color': '#6B1D2F',
-      'line-width': ['interpolate', ['linear'], ['zoom'], 3, 0.7, 7, 1.8],
-      'line-dasharray': [4, 2],
-      'line-opacity': 0.78,
+      'line-width': ['interpolate', ['linear'], ['zoom'], 3, 1.1, 7, 2.1],
+      'line-opacity': 0.82,
+    },
+  });
+  addLayer({
+    id: 'case-arcs-line',
+    type: 'line',
+    source: 'case-arcs',
+    paint: {
+      'line-color': ['match', ['get', 'kind'], 'parallel', '#2F5D6B', 'trade', '#B45309', 'succession', '#6B1D2F', '#7C5E3B'],
+      'line-width': 1.2,
+      'line-dasharray': [2, 2],
+      'line-opacity': 0.7,
     },
   });
   addLayer({

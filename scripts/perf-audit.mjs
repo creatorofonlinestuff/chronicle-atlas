@@ -14,9 +14,11 @@ import { chromium } from 'playwright';
 import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
-const URL = process.env.AUDIT_URL || 'http://127.0.0.1:4173/?stress=500';
+const URL = process.env.AUDIT_URL || 'http://127.0.0.1:4173/?stress=2000';
 const ROOT = path.resolve(import.meta.dirname, '..');
 const THRESHOLD_MS = 18;
+const THRESHOLD_P95_MS = 22;
+const THRESHOLD_WORST_MS = 50;
 const THRESHOLD_FPS = 55;
 
 const browser = await chromium.launch({
@@ -51,7 +53,7 @@ const result = await page.evaluate(async () => {
   };
   const heapBefore = heap();
   // Warm up React, the Wasm bridge and the compositor before sampling.
-  for (let index = 0; index < 10; index += 1) {
+  for (let index = 0; index < 20; index += 1) {
     setter.call(input, String(Math.round(min + ((max - min) * index) / 10)));
     input.dispatchEvent(new Event('input', { bubbles: true }));
     await new Promise((resolve) => requestAnimationFrame(resolve));
@@ -108,7 +110,7 @@ const result = await page.evaluate(async () => {
 
 try {
   await page.screenshot({
-    path: path.join(ROOT, 'docs', 'assets', 'perf-stress-500.png'),
+    path: path.join(ROOT, 'docs', 'assets', 'perf-stress-2000.png'),
     scale: 'css',
     timeout: 10000,
   });
@@ -121,13 +123,21 @@ const memoryPass = result.heapDeltaMB === null || result.heapDeltaMB <= 24;
 const pass =
   result.medianFrameMs > 0 &&
   result.medianFrameMs <= THRESHOLD_MS &&
+  result.p95FrameMs <= THRESHOLD_P95_MS &&
+  result.worstFrameMs <= THRESHOLD_WORST_MS &&
   result.fps >= THRESHOLD_FPS &&
   memoryPass;
 const report = {
   generatedAt: new Date().toISOString(),
   url: URL,
   viewport: '1440x900',
-  threshold: { medianFrameMs: THRESHOLD_MS, fps: THRESHOLD_FPS, heapDeltaMB: 24 },
+  threshold: {
+    medianFrameMs: THRESHOLD_MS,
+    p95FrameMs: THRESHOLD_P95_MS,
+    worstFrameMs: THRESHOLD_WORST_MS,
+    fps: THRESHOLD_FPS,
+    heapDeltaMB: 24,
+  },
   pass,
   consoleErrors,
   result,

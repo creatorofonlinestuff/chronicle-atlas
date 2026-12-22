@@ -3,13 +3,43 @@
 
 export function branch_divergence_wasm(a: string, b: string): number;
 
+/**
+ * Build the interval segment tree and spatial grid after the views are filled.
+ */
+export function build_index(): void;
+
 export function cluster_lanes_wasm(positions: Float64Array | number[], min_gap: number, lane_count: number): Uint32Array;
+
+export function ends_view(): Float64Array;
 
 export function events_in_range_wasm(events: Float64Array | number[], start: number, end: number): Uint32Array;
 
+export function grid_shape(): Uint32Array;
+
 export function hash_distance_wasm(a: string, b: string): number;
 
+export function indices_view(): Uint32Array;
+
 export function intervals_in_range_wasm(starts: Float64Array | number[], ends: Float64Array | number[], year: number): Uint32Array;
+
+export function lanes_view(): Uint32Array;
+
+export function lats_view(): Float64Array;
+
+export function lons_view(): Float64Array;
+
+/**
+ * Resize the internal input/output buffers once, before handing out views.
+ */
+export function prepare_events(count: number): void;
+
+export function query_index(start: number, end: number, min_lon: number, min_lat: number, max_lon: number, max_lat: number, lane_count: number): number;
+
+/**
+ * Zero-copy view into WebAssembly linear memory. The caller must fill it
+ * before the next Wasm call that can reallocate the buffer.
+ */
+export function starts_view(): Float64Array;
 
 export function timeline_hash_wasm(input: string): string;
 
@@ -18,10 +48,20 @@ export type InitInput = RequestInfo | URL | Response | BufferSource | WebAssembl
 export interface InitOutput {
     readonly memory: WebAssembly.Memory;
     readonly branch_divergence_wasm: (a: number, b: number, c: number, d: number) => number;
+    readonly build_index: () => void;
     readonly cluster_lanes_wasm: (a: number, b: number, c: number, d: number) => [number, number];
+    readonly ends_view: () => any;
     readonly events_in_range_wasm: (a: number, b: number, c: number, d: number) => [number, number];
+    readonly grid_shape: () => [number, number];
     readonly hash_distance_wasm: (a: number, b: number, c: number, d: number) => number;
+    readonly indices_view: () => any;
     readonly intervals_in_range_wasm: (a: number, b: number, c: number, d: number, e: number) => [number, number];
+    readonly lanes_view: () => any;
+    readonly lats_view: () => any;
+    readonly lons_view: () => any;
+    readonly prepare_events: (a: number) => void;
+    readonly query_index: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => number;
+    readonly starts_view: () => any;
     readonly timeline_hash_wasm: (a: number, b: number) => [number, number];
     readonly __wbindgen_externrefs: WebAssembly.Table;
     readonly __wbindgen_malloc: (a: number, b: number) => number;

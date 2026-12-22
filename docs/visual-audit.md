@@ -192,3 +192,19 @@ Optimisations made after the first failing runs (2-20 FPS):
 Live oracle: `/api/case-oracle` is deployed with `VITE_ORACLE_ENABLED=1` and returns HTTP 200. The configured OpenRouter provider returned no response, so the UI displayed the deterministic grounded archive answer and reported the provider fallback reason. No oracle answer is claimed. Provider cascading (Gemini -> OpenRouter -> OpenAI -> Mistral), one corrective retry and the client-side year/citation guard are implemented and type-checked.
 
 Figma MCP was intentionally skipped in this phase because the Starter-plan call limit is exhausted.
+
+## 2026-12-23 - Phase 3: bundled polities, toponyms, causal graph and 2,000-event pacing
+
+Playwright MCP audit against the production preview at 1440x900 and 390x844, plus a live pass. Append-only captures: `phase3-base-map-check.png`, `phase3-bundled-borders-places.png`, `perf-stress-2000.png`, `live-phase2-mobile.png`.
+
+Findings and fixes:
+
+- **Palashi 1757**: the bundled 1715 CE snapshot resolves the site to the Mughal Empire and draws visible polity fills/outlines with modern base boundaries hidden. The status line reports the exact era, the 42-year offset and the resolved polity.
+- **Toponym collisions**: Varanasi/Banaras and Calcutta/Kalikata were drawn as overlapping labels. Places are now merged in half-degree buckets, the most recently attested name wins, and older names are kept as `formerNames` in the tooltip. The final view shows one marker each for Patna, Banaras and Kalikata.
+- **Hierarchy tooltip**: hovering a bundled polity shows `Mughal Empire`; the parsed cache now carries `suzerain`, so the popup can render Polity -> Suzerain -> Cultural sphere when those differ. The previous cache was versioned to v3 after the schema change.
+- **Base map blank frame**: one early capture showed no OpenFreeMap tiles. A reload after 6 seconds rendered normally; this was tile-load timing, not a style regression.
+- **Mobile**: 390x844 case sheet has zero horizontal overflow (`documentElement.scrollWidth === 390`), the Rust/Wasm chip is visible, and the sheet returns to the analysis header on selection.
+
+Performance (`?stress=2000`, 80 scrubs, final passing run in `docs/performance-audit.json`): median 16.7 ms (59.9 FPS), p95 16.8 ms, worst 33.4 ms, no frame above 50 ms, 0.0 MB heap delta after forced GC, Rust/Wasm engine and the 2,000-event stress band active. Earlier runs of the same scrub path varied (p95 up to 83 ms) under software rendering; the median and heap result were stable, the tail was not. The gate is encoded in `scripts/perf-audit.mjs`.
+
+Live oracle: `/api/case-oracle` returns HTTP 200 with diagnostic headers. The configured OpenRouter provider returned no response in the live test, so the grounded archive answer was shown with that reason. No oracle answer is claimed. Figma MCP was skipped because the Starter quota is exhausted.

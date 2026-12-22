@@ -13,6 +13,7 @@ import type { KnowledgeDossier } from '../lib/historicalKnowledge';
 import type { StressEvent } from '../lib/stressBenchmark';
 import {
   clusterLanes,
+  createZeroCopyTimeline,
   engineFor,
   eventsInRange,
   intervalsInRange,
@@ -146,8 +147,6 @@ export function CaseStudiesSheet(props: CaseStudiesSheetProps) {
   const [precision, setPrecision] = useState<'year' | 'decade'>('year');
   const [compareOpen, setCompareOpen] = useState(false);
   const cursorRef = useRef<HTMLSpanElement | null>(null);
-  const readoutRef = useRef<HTMLSpanElement | null>(null);
-  const lastReadoutAt = useRef(0);
   const lastCursorAt = useRef(0);
   const pendingYear = useRef<number | null>(null);
   const commitTimer = useRef<number | undefined>(undefined);
@@ -168,16 +167,32 @@ export function CaseStudiesSheet(props: CaseStudiesSheetProps) {
     return indices.map((index) => props.studies[index]).filter((study): study is CaseStudy => Boolean(study));
   }, [props.studies, props.year, props.wasmTimeline]);
   const engine = engineFor(props.wasmTimeline);
+  const stressIndex = useMemo(
+    () =>
+      createZeroCopyTimeline(
+        props.wasmTimeline,
+        (props.stressEvents ?? []).map((event) => ({
+          start: event.year,
+          end: event.year,
+          lon: event.lon,
+          lat: event.lat,
+        })),
+      ),
+    [props.wasmTimeline, props.stressEvents],
+  );
   const stressNearby = useMemo(() => {
     const events = props.stressEvents ?? [];
     if (!events.length) return 0;
+    if (stressIndex) {
+      return stressIndex.query(props.year - 25, props.year + 25, [-180, -90, 180, 90], 3).count;
+    }
     return eventsInRange(
       events.map((event) => event.year),
       props.year - 25,
       props.year + 25,
       props.wasmTimeline,
     ).length;
-  }, [props.stressEvents, props.year, props.wasmTimeline]);
+  }, [props.stressEvents, props.year, props.wasmTimeline, stressIndex]);
   const step = precision === 'year' ? 1 : 10;
 
   const togglePrecision = () => {
@@ -199,24 +214,18 @@ export function CaseStudiesSheet(props: CaseStudiesSheetProps) {
   };
 
   const scrubYear = (year: number) => {
-    // Immediate DOM feedback for the cursor and readout; the heavier derived
-    // panels (active studies, stress counts, analysis) commit after the scrub
-    // settles or when the pointer/key is released.
+    // The cursor transform is throttled and interpolated on the compositor; the
+    // heavier derived panels commit after the scrub settles or on release.
     const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
-    // Cursor and text updates both force a paint in software rendering.
-    // Cap them at ~20 Hz and ~4.5 Hz respectively while the scrub is in motion;
-    // pointer/key release commits the final state immediately.
-    if (cursorRef.current && now - lastCursorAt.current > 50) {
+    if (cursorRef.current && now - lastCursorAt.current > 100) {
       cursorRef.current.style.transform = `translate3d(${timelinePosition(year)}%, 0, 0)`;
       lastCursorAt.current = now;
     }
-    if (readoutRef.current && now - lastReadoutAt.current > 220) {
-      readoutRef.current.textContent = formatHistoricalYear(year);
-      lastReadoutAt.current = now;
-    }
     pendingYear.current = year;
     if (commitTimer.current !== undefined) window.clearTimeout(commitTimer.current);
-    commitTimer.current = window.setTimeout(flushYear, 400);
+    // While dragging, only the composited cursor updates. The heavier panels
+    // wait for a settled scrub; pointer/key release flushes immediately.
+    commitTimer.current = window.setTimeout(flushYear, 600);
   };
 
   useEffect(() => () => {
@@ -303,9 +312,7 @@ export function CaseStudiesSheet(props: CaseStudiesSheetProps) {
 
         <div className="case-timeline" aria-label="Case study timeline">
           <div className="case-timeline-head">
-            <span className="case-year-readout num" ref={readoutRef}>
-              {formatHistoricalYear(props.year)}
-            </span>
+            <span className="case-year-readout num">{formatHistoricalYear(props.year)}</span>
             <span className="muted small">
               {activeStudies.length} case{activeStudies.length === 1 ? '' : 's'} active ·{' '}
               {activeStudies.length
@@ -381,7 +388,7 @@ export function CaseStudiesSheet(props: CaseStudiesSheetProps) {
                 <StressBand events={props.stressEvents} />
                 <p className="muted small case-stress-readout">
                   {stressNearby} of {props.stressEvents.length} synthetic events within ±25 years · benchmark via{' '}
-                  <code>?stress=500</code>
+                  <code>?stress={props.stressEvents.length}</code>
                 </p>
               </>
             ) : null}

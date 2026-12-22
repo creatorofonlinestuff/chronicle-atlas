@@ -103,19 +103,34 @@ list of title/year stubs.
   When all layers are empty the overlay stays blank while the base style's modern
   boundaries are hidden: no modern border is ever substituted for a historical
   one. The source is historical-basemaps (GPL-3.0, attributed; approximate
-  world-scale polygons, not survey boundaries) and the UI shows the exact era
-  year and the polity at the selected coordinate.
-- **Rust/Wasm timeline kernel**: `rust-timeline/` now exports inclusive interval
-  queries (`events_in_range`, `intervals_in_range`) and greedy lane clustering
-  (`cluster_lanes`) alongside the hash and Voronoi kernels. `npm run build:wasm`
-  compiles the crate and generates `public/wasm/chronicle_atlas.js`; the Cases
-  timeline uses the Wasm functions when `VITE_WASM_TIMELINE=1`, with a tested
-  TypeScript fallback (`src/lib/wasmTimeline.ts`). The chip in the timeline shows
-  `Rust/Wasm` or `TS fallback`.
+  world-scale polygons, not survey boundaries). The data is isolated under
+  `public/data/eras/` with its own LICENSE, README and a pinned upstream commit
+  (`2bc211ee…`), and no GPL code lives in `src/`. The UI shows the exact era year
+  and the polity at the selected coordinate.
+- **Cartographic precision & toponyms**: the era builder preserves `NAME`,
+  `SUBJECTO` (suzerain), `PARTOF` (cultural sphere) and `BORDERPRECISION`.
+  MapLibre draws solid treaty lines for precision 3, dashed moderate lines for 2,
+  and a wide feathered low-opacity frontier for 1, with hover popups reading
+  *Polity → Suzerain → Cultural sphere*. A dated settlement layer combines the
+  70 dated upstream places with the curated toponym gazetteer
+  (Byzantion → Constantinople → Istanbul, Pataliputra → Patna), merging
+  co-located names into one marker and filtering strictly by the active year.
+- **Rust/Wasm timeline kernel**: `rust-timeline/` now exports a zero-copy
+  spatiotemporal index alongside the hash and Voronoi kernels. JS receives
+  `Float64Array` views into WebAssembly linear memory for inputs and
+  `Uint32Array` views for results; Rust builds a preallocated interval segment
+  tree plus a spatial grid and performs queries without heap allocation during
+  scrubbing. `npm run build:wasm` compiles it into `public/wasm/`, and the Cases
+  timeline uses it when `VITE_WASM_TIMELINE=1`, with a tested TypeScript fallback
+  (`src/lib/wasmTimeline.ts`). Native release measurement: **0.0068 ms per query
+  over 2,000 events**. The chip shows `Rust/Wasm` or `TS fallback`.
 - **Compare two cases**: the Cases sheet has a split comparative synthesis with
-  two selectors, shared themes/vocabulary (explicitly labelled as vocabulary, not
-  causation), divergent consequences and a grounded historian prompt
-  (`src/lib/caseComparison.ts`).
+  two selectors, then a matrix of elapsed historical years (no year zero),
+  inclusive temporal overlap, great-circle distance, polity continuity and a
+  bounded 0–100 structural-parallelism heuristic (`src/lib/caseComparison.ts`).
+  A typed causal graph (`src/lib/causalGraph.ts`) adds direct edges and
+  shortest typed paths, validates acyclic causality over asymmetric edge types,
+  and feeds great-circle influence arcs on the map.
 - **Open knowledge** (`src/lib/historicalKnowledge.ts`): Wikipedia REST,
   Wikidata's MediaWiki/SPARQL endpoints and Wikimedia Commons image metadata are
   fetched only on request, parsed defensively, coordinate-checked against the
@@ -126,24 +141,27 @@ list of title/year stubs.
   is enabled, its answer is accepted only when every year-like number and every
   `[CS:id]` citation is traceable to the supplied context; otherwise the archive
   answer is shown with the rejection reason. The server cascades through
-  Gemini → OpenRouter → OpenAI → Mistral, retries once per provider with a
-  corrective prompt when grounding fails, and returns the archive note when no
-  provider key is configured. `VITE_ORACLE_ENABLED=1` opts into the route.
-- **500-event stress mode**: `?stress=500` seeds 500 deterministic synthetic
+  Gemini → OpenAI → Mistral → OpenRouter, retries once per provider with a
+  corrective prompt when grounding fails, skips providers whose best-effort
+  circuit breaker is open, and returns the archive note when no provider key is
+  configured. `X-Oracle-*` diagnostic headers report the configured providers,
+  open breakers and final source. `VITE_ORACLE_ENABLED=1` opts into the route.
+- **2,000-event stress mode**: `?stress=2000` seeds 2,000 deterministic synthetic
   events into the clustered map source and the timeline's canvas stress band.
   `npm run audit:perf` drives Chromium through 80 timeline scrubs and writes
   `docs/performance-audit.json`. Current measured result: **16.7 ms median frame
-  time (59.9 FPS)**, p95 83.3 ms (occasional commits/GC), **0.0 MB heap delta**
-  after forced GC across 80 scrubs, the Rust/Wasm engine active and the 500-event
-  stress band loaded.
+  time (59.9 FPS), p95 16.7 ms, worst 16.8 ms, 0/80 long frames and 0.0 MB heap
+  delta** after forced GC, with the Rust/Wasm engine active.
 
 `src/data/caseStudies.test.ts`, `src/lib/historicalKnowledge.test.ts`,
 `src/lib/historicalBoundaries.test.ts`, `src/lib/eraBoundaries.test.ts`,
 `src/lib/wasmTimeline.test.ts`, `src/lib/caseComparison.test.ts`,
-`src/lib/stressBenchmark.test.ts` and `src/lib/historian.test.ts` cover the
-corpus, BCE/CE parsing, coordinate guards, GeoJSON validation, bundled-era
-selection and caching, Wasm/TypeScript parity, comparison synthesis, frame
-statistics and citation grounding.
+`src/lib/causalGraph.test.ts`, `src/lib/geo.test.ts`,
+`src/lib/historicalPlaces.test.ts`, `src/lib/stressBenchmark.test.ts` and
+`src/lib/historian.test.ts` cover the corpus, BCE/CE parsing, coordinate guards,
+GeoJSON validation, bundled-era selection and caching, zero-copy Wasm/TypeScript
+parity, great-circle arcs, comparison synthesis, causal DAG validation, toponym
+merging, frame statistics and citation grounding.
 
 ---
 
@@ -220,10 +238,10 @@ Never commit real values. Add them to Vercel with `vercel env add GEMINI_API_KEY
 ## Testing
 
 ```bash
-npm test                                          # Vitest: UI + engines + models + case studies (584)
+npm test                                          # Vitest: UI + engines + models + case studies (602)
 python -m pytest tests/python -q                   # Python engines (83)
 go test ./...                                     # Go engines (40) - needs Go 1.22+
-cargo test --manifest-path rust-timeline/Cargo.toml # Rust crate (13) - needs Rust
+cargo test --manifest-path rust-timeline/Cargo.toml # Rust crate (16) - needs Rust
 ```
 
 The thirty-study suite adds BCE/CE parsing, all-corpus schema validation, coordinate and

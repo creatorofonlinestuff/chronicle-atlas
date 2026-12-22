@@ -104,7 +104,7 @@ export async function loadEraManifest(
   fetchImpl: FetchLike = fetch,
   baseUrl = '/',
 ): Promise<EraManifest | null> {
-  const cached = readCache<EraManifest>('era:manifest');
+  const cached = readCache<EraManifest>('era:manifest:v2');
   if (cached && Array.isArray(cached.eras) && cached.eras.length) return cached;
   if (manifestPromise) return manifestPromise;
   manifestPromise = (async () => {
@@ -114,7 +114,7 @@ export async function loadEraManifest(
       });
       if (!response.ok) return null;
       const parsed = parseEraManifest(await response.json());
-      if (parsed) writeCache('era:manifest', parsed);
+      if (parsed) writeCache('era:manifest:v2', parsed);
       return parsed;
     } catch {
       return null;
@@ -204,6 +204,8 @@ export function parseEraCollection(raw: unknown, eraYear: number, bbox?: [number
         id: `era-${eraYear}-${features.length}`,
         name: label,
         polity,
+        suzerain:
+          typeof properties.suzerain === 'string' ? properties.suzerain.slice(0, 160) : polity,
         partOf: typeof properties.partOf === 'string' ? properties.partOf.slice(0, 160) : undefined,
         tint: Number.isFinite(tint) ? Math.abs(Math.round(tint)) % 6 : 0,
         borderPrecision: Number.isFinite(borderPrecision) ? Math.min(3, Math.max(1, Math.round(borderPrecision))) : 1,
@@ -271,7 +273,9 @@ export async function loadEraBoundaries(options: EraBoundaryOptions): Promise<Er
   const manifest = await loadEraManifest(fetchImpl, baseUrl);
   if (!manifest) return null;
   const pick = pickEra(manifest, options.year);
-  const cacheKey = `era:${pick.era.id}`;
+  // Versioned: the bundled schema gained `suzerain`, so old cached collections
+  // must not be served to the new renderer.
+  const cacheKey = `era:v3:${pick.era.id}`;
   if (options.useCache !== false) {
     const cached = readCache<BoundaryCollection>(cacheKey, now);
     if (cached) {

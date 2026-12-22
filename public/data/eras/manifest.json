@@ -1,8 +1,10 @@
 {
   "version": 1,
-  "generatedAt": "2026-12-22T16:35:20.789Z",
+  "generatedAt": "2026-12-22T19:24:27.700Z",
   "source": "historical-basemaps",
   "sourceUrl": "https://github.com/aourednik/historical-basemaps",
+  "sourceCommit": "2bc211ee968eef5706857a171e68c199ae47c80f",
+  "sourceCommitUrl": "https://github.com/aourednik/historical-basemaps/tree/2bc211ee968eef5706857a171e68c199ae47c80f",
   "license": "GPL-3.0",
   "licenseUrl": "https://www.gnu.org/licenses/gpl-3.0.html",
   "note": "Approximate world polity polygons compiled by the historical-basemaps project. They are world-scale and must not be treated as survey boundaries. Chronicle Atlas attributes the source and licenses these derived files under GPL-3.0.",
@@ -15,7 +17,7 @@
       "label": "3000 BCE",
       "file": "data/eras/era_bc3000.geojson",
       "featureCount": 119,
-      "bytes": 127648,
+      "bytes": 130885,
       "politySample": [
         "Dakapeng culture",
         "Austronesians",
@@ -33,7 +35,7 @@
       "label": "2000 BCE",
       "file": "data/eras/era_bc2000.geojson",
       "featureCount": 132,
-      "bytes": 139971,
+      "bytes": 143675,
       "politySample": [
         "Dakapeng culture",
         "Austronesians",
@@ -51,7 +53,7 @@
       "label": "1500 BCE",
       "file": "data/eras/era_bc1500.geojson",
       "featureCount": 146,
-      "bytes": 149286,
+      "bytes": 153633,
       "politySample": [
         "Unnamed polity",
         "Tasmanian hunter-gatherers",
@@ -69,7 +71,7 @@
       "label": "1000 BCE",
       "file": "data/eras/era_bc1000.geojson",
       "featureCount": 146,
-      "bytes": 149567,
+      "bytes": 153907,
       "politySample": [
         "Unnamed polity",
         "Tasmanian hunter-gatherers",
@@ -87,7 +89,7 @@
       "label": "700 BCE",
       "file": "data/eras/era_bc700.geojson",
       "featureCount": 157,
-      "bytes": 152970,
+      "bytes": 157649,
       "politySample": [
         "Unnamed polity",
         "Tasmanian hunter-gatherers",
@@ -105,7 +107,7 @@
       "label": "500 BCE",
       "file": "data/eras/era_bc500.geojson",
       "featureCount": 155,
-      "bytes": 155679,
+      "bytes": 160258,
       "politySample": [
         "Unnamed polity",
         "Simhala",
@@ -123,7 +125,7 @@
       "label": "323 BCE",
       "file": "data/eras/era_bc323.geojson",
       "featureCount": 125,
-      "bytes": 148439,
+      "bytes": 152208,
       "politySample": [
         "Unnamed polity",
         "Simhala",
@@ -141,7 +143,7 @@
       "label": "200 BCE",
       "file": "data/eras/era_bc200.geojson",
       "featureCount": 153,
-      "bytes": 158663,
+      "bytes": 163077,
       "politySample": [
         "Unnamed polity",
         "Papuan",
@@ -159,7 +161,7 @@
       "label": "1 BCE",
       "file": "data/eras/era_bc1.geojson",
       "featureCount": 203,
-      "bytes": 171486,
+      "bytes": 177330,
       "politySample": [
         "Unnamed polity",
         "Meroe",
@@ -177,7 +179,7 @@
       "label": "100 CE",
       "file": "data/eras/era_100.geojson",
       "featureCount": 210,
-      "bytes": 174042,
+      "bytes": 180035,
       "politySample": [
         "Unnamed polity",
         "Meroe",
@@ -195,7 +197,7 @@
       "label": "400 CE",
       "file": "data/eras/era_400.geojson",
       "featureCount": 208,
-      "bytes": 171553,
+      "bytes": 177460,
       "politySample": [
         "Unnamed polity",
         "Meroe",
@@ -213,7 +215,7 @@
       "label": "500 CE",
       "file": "data/eras/era_500.geojson",
       "featureCount": 172,
-      "bytes": 165118,
+      "bytes": 170000,
       "politySample": [
         "Unnamed polity",
         "Simhala",
@@ -231,7 +233,7 @@
       "label": "600 CE",
       "file": "data/eras/era_600.geojson",
       "featureCount": 167,
-      "bytes": 164359,
+      "bytes": 169093,
       "politySample": [
         "Unnamed polity",
         "Champa",
@@ -249,7 +251,7 @@
       "label": "800 CE",
       "file": "data/eras/era_800.geojson",
       "featureCount": 204,
-      "bytes": 173885,
+      "bytes": 179489,
       "politySample": [
         "Cyprus",
         "Unnamed polity",
@@ -267,7 +269,7 @@
       "label": "1000 CE",
       "file": "data/eras/era_1000.geojson",
       "featureCount": 206,
-      "bytes": 182061,
+      "bytes": 187717,
       "politySample": [
         "Cyprus",
         "Imperial Japan (Fujiwara)",
@@ -285,7 +287,7 @@
       "label": "1100 CE",
       "file": "data/eras/era_1100.geojson",
       "featureCount": 213,
-      "bytes": 183985,
+      "bytes": 189813,
       "politySample": [
         "Cyprus",
         "Imperial Japan (Fujiwara)",
@@ -303,7 +305,7 @@
       "label": "1200 CE",
       "file": "data/eras/era_1200.geojson",
       "featureCount": 215,
-      "bytes": 181221,
+      "bytes": 187300,
       "politySample": [
         "Cyprus",
         "Imperial Japan (Fujiwara)",
@@ -321,7 +323,7 @@
       "label": "1279 CE",
       "file": "data/eras/era_1279.geojson",
       "featureCount": 189,
-      "bytes": 173530,
+      "bytes": 178681,
       "politySample": [
         "Thule",
         "Unnamed polity",
@@ -339,7 +341,7 @@
       "label": "1300 CE",
       "file": "data/eras/era_1300.geojson",
       "featureCount": 183,
-      "bytes": 170948,
+      "bytes": 175970,
       "politySample": [
         "Thule",
         "Unnamed polity",
@@ -357,7 +359,7 @@
       "label": "1400 CE",
       "file": "data/eras/era_1400.geojson",
       "featureCount": 183,
-      "bytes": 173373,
+      "bytes": 178397,
       "politySample": [
         "Thule",
         "Unnamed polity",
@@ -375,7 +377,7 @@
       "label": "1492 CE",
       "file": "data/eras/era_1492.geojson",
       "featureCount": 900,
-      "bytes": 461132,
+      "bytes": 485475,
       "politySample": [
         "Cyprus",
         "Japan",
@@ -393,7 +395,7 @@
       "label": "1500 CE",
       "file": "data/eras/era_1500.geojson",
       "featureCount": 214,
-      "bytes": 201009,
+      "bytes": 206689,
       "politySample": [
         "Cyprus",
         "Japan",
@@ -411,7 +413,7 @@
       "label": "1530 CE",
       "file": "data/eras/era_1530.geojson",
       "featureCount": 459,
-      "bytes": 294607,
+      "bytes": 306155,
       "politySample": [
         "Atakapa",
         "Cuba (Spain)",
@@ -429,7 +431,7 @@
       "label": "1600 CE",
       "file": "data/eras/era_1600.geojson",
       "featureCount": 789,
-      "bytes": 419760,
+      "bytes": 438513,
       "politySample": [
         "Atakapa",
         "Cuba (Spain)",
@@ -447,7 +449,7 @@
       "label": "1650 CE",
       "file": "data/eras/era_1650.geojson",
       "featureCount": 754,
-      "bytes": 414343,
+      "bytes": 432365,
       "politySample": [
         "Ottoman Empire",
         "Tokugawa shogunate",
@@ -465,7 +467,7 @@
       "label": "1700 CE",
       "file": "data/eras/era_1700.geojson",
       "featureCount": 753,
-      "bytes": 411068,
+      "bytes": 429089,
       "politySample": [
         "Ottoman Empire",
         "Tokugawa shogunate",
@@ -483,7 +485,7 @@
       "label": "1715 CE",
       "file": "data/eras/era_1715.geojson",
       "featureCount": 736,
-      "bytes": 413350,
+      "bytes": 430857,
       "politySample": [
         "Luxembourg",
         "Ottoman Empire",
@@ -501,7 +503,7 @@
       "label": "1783 CE",
       "file": "data/eras/era_1783.geojson",
       "featureCount": 667,
-      "bytes": 390137,
+      "bytes": 405626,
       "politySample": [
         "Luxembourg",
         "Ottoman Empire",
@@ -519,7 +521,7 @@
       "label": "1800 CE",
       "file": "data/eras/era_1800.geojson",
       "featureCount": 661,
-      "bytes": 385817,
+      "bytes": 401059,
       "politySample": [
         "Luxembourg",
         "Ottoman Empire",
@@ -537,7 +539,7 @@
       "label": "1815 CE",
       "file": "data/eras/era_1815.geojson",
       "featureCount": 401,
-      "bytes": 284698,
+      "bytes": 294559,
       "politySample": [
         "Luxembourg",
         "Ottoman Empire",
@@ -555,7 +557,7 @@
       "label": "1878 CE",
       "file": "data/eras/era_1878.geojson",
       "featureCount": 220,
-      "bytes": 227579,
+      "bytes": 233134,
       "politySample": [
         "Luxembourg",
         "Imperial Japan",
@@ -573,7 +575,7 @@
       "label": "1880 CE",
       "file": "data/eras/era_1880.geojson",
       "featureCount": 220,
-      "bytes": 227167,
+      "bytes": 232723,
       "politySample": [
         "Luxembourg",
         "Imperial Japan",
@@ -591,7 +593,7 @@
       "label": "1900 CE",
       "file": "data/eras/era_1900.geojson",
       "featureCount": 197,
-      "bytes": 219343,
+      "bytes": 224372,
       "politySample": [
         "Luxembourg",
         "Imperial Japan",
@@ -609,7 +611,7 @@
       "label": "1914 CE",
       "file": "data/eras/era_1914.geojson",
       "featureCount": 169,
-      "bytes": 205678,
+      "bytes": 210158,
       "politySample": [
         "Luxembourg",
         "Switzerland",
@@ -627,7 +629,7 @@
       "label": "1920 CE",
       "file": "data/eras/era_1920.geojson",
       "featureCount": 197,
-      "bytes": 235784,
+      "bytes": 240831,
       "politySample": [
         "Luxembourg",
         "Switzerland",
@@ -645,7 +647,7 @@
       "label": "1938 CE",
       "file": "data/eras/era_1938.geojson",
       "featureCount": 213,
-      "bytes": 224947,
+      "bytes": 230274,
       "politySample": [
         "Luxembourg",
         "Switzerland",
@@ -663,7 +665,7 @@
       "label": "1945 CE",
       "file": "data/eras/era_1945.geojson",
       "featureCount": 212,
-      "bytes": 223386,
+      "bytes": 228363,
       "politySample": [
         "Luxembourg",
         "Switzerland",
@@ -681,7 +683,7 @@
       "label": "1960 CE",
       "file": "data/eras/era_1960.geojson",
       "featureCount": 186,
-      "bytes": 212076,
+      "bytes": 216357,
       "politySample": [
         "Luxembourg",
         "Switzerland",
@@ -699,7 +701,7 @@
       "label": "1994 CE",
       "file": "data/eras/era_1994.geojson",
       "featureCount": 221,
-      "bytes": 232630,
+      "bytes": 237852,
       "politySample": [
         "Luxembourg",
         "Cyprus",

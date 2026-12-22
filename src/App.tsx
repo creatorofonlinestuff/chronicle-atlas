@@ -44,11 +44,12 @@ import { callJson } from './lib/api';
 import { playChime } from './lib/audio';
 import { fetchHistoricalBoundaries, type BoundaryResult } from './lib/historicalBoundaries';
 import { loadEraBoundaries, politiesAtPoint } from './lib/eraBoundaries';
+import { loadHistoricalPlaces, type HistoricalPlace } from './lib/historicalPlaces';
 import { enrichCaseStudy, type KnowledgeDossier } from './lib/historicalKnowledge';
 import type { WasmTimelineModule } from './lib/wasmTimeline';
 import { generateStressEvents, validStressEvents } from './lib/stressBenchmark';
 import { choicesFromShare, encodeState, parseHash, shareUrl } from './lib/encode';
-import { haversineKm } from './lib/geo';
+import { greatCircleArc, haversineKm } from './lib/geo';
 import { buildBroadsheet } from './lib/broadsheet';
 import { createNote, noteStore, type ChronicleNote } from './lib/notes';
 import { defaultSession, sessionStore, type CameraState, type SessionSnapshot } from './lib/session';
@@ -181,6 +182,7 @@ export default function App() {
   const [historicalBorders, setHistoricalBorders] = useState(false);
   const [boundaryResult, setBoundaryResult] = useState<BoundaryResult | null>(null);
   const [boundaryLoading, setBoundaryLoading] = useState(false);
+  const [historicalPlaces, setHistoricalPlaces] = useState<HistoricalPlace[]>([]);
   const [caseDossier, setCaseDossier] = useState<KnowledgeDossier | null>(null);
   const [caseDossierLoading, setCaseDossierLoading] = useState(false);
   const [wasmTimeline, setWasmTimeline] = useState<WasmTimelineModule | null>(null);
@@ -301,7 +303,7 @@ export default function App() {
     if (typeof window === 'undefined') return 0;
     const raw = new URLSearchParams(window.location.search).get('stress');
     const value = Number(raw);
-    return Number.isFinite(value) ? Math.min(500, Math.max(0, Math.round(value))) : 0;
+    return Number.isFinite(value) ? Math.min(2000, Math.max(0, Math.round(value))) : 0;
   }, []);
   const stressEvents = useMemo(
     () => (stressCount ? validStressEvents(generateStressEvents(stressCount)) : []),
@@ -332,6 +334,30 @@ export default function App() {
     ? CASE_STUDY_BY_ID[selectedCaseId]?.span.anchor ?? caseYear
     : Math.round(caseYear / 25) * 25;
   const selectedCase = selectedCaseId ? CASE_STUDY_BY_ID[selectedCaseId] ?? null : null;
+  const historicalArcs = useMemo(() => {
+    if (!selectedCase) return [];
+    const seen = new Set<string>();
+    return selectedCase.meanwhile.flatMap((note) => {
+      const target = note.caseStudyId ? CASE_STUDY_BY_ID[note.caseStudyId] : null;
+      if (!target) return [];
+      const key = [selectedCase.id, target.id].sort().join('|');
+      if (seen.has(key)) return [];
+      seen.add(key);
+      const kind =
+        selectedCase.themes.includes('trade') && target.themes.includes('trade')
+          ? 'trade'
+          : selectedCase.polity.id === target.polity.id
+            ? 'succession'
+            : 'parallel';
+      return [
+        {
+          id: key,
+          kind,
+          coordinates: greatCircleArc(selectedCase.coord, target.coord),
+        },
+      ];
+    });
+  }, [selectedCase]);
   const politiesAtSelected = boundaryResult && selectedCase
     ? politiesAtPoint(boundaryResult.collection, selectedCase.coord.lon, selectedCase.coord.lat)
     : [];
@@ -341,7 +367,7 @@ export default function App() {
     note: boundaryResult
       ? `${boundaryResult.note}${
           politiesAtSelected.length ? ` At this site: ${politiesAtSelected.join(', ')}.` : ''
-        }`
+        }${historicalPlaces.length ? ` ${historicalPlaces.length} dated place names active in view.` : ''}`
       : 'Scrub or select a case; bundled era polities load first, then dated OpenHistoricalMap outlines.',
   };
 
@@ -349,6 +375,7 @@ export default function App() {
     if (!historicalBorders) {
       setBoundaryResult(null);
       setBoundaryLoading(false);
+      setHistoricalPlaces([]);
       return;
     }
     const study = selectedCaseId ? CASE_STUDY_BY_ID[selectedCaseId] : nearestStudy(CASE_STUDIES, boundaryYear);
@@ -366,8 +393,12 @@ export default function App() {
         // Layer order: bundled era snapshot -> live OpenHistoricalMap -> CShapes
         // snapshot (only if someone drops one into public/data). The bundled
         // layer means every case study year resolves to something.
-        const bundled = await loadEraBoundaries({ year: boundaryYear, bbox });
+        const [bundled, placeResult] = await Promise.all([
+          loadEraBoundaries({ year: boundaryYear, bbox }),
+          loadHistoricalPlaces({ year: boundaryYear, bbox }),
+        ]);
         if (!alive) return;
+        setHistoricalPlaces(placeResult.places);
         if (bundled && bundled.collection.features.length) {
           setBoundaryResult(bundled);
           setBoundaryLoading(false);
@@ -1262,6 +1293,8 @@ export default function App() {
           caseStudies={casePins}
           onCaseStudyClick={openCaseStudy}
           historicalBoundaries={boundaryResult?.collection ?? null}
+          historicalPlaces={historicalPlaces}
+          historicalArcs={historicalArcs}
           hideModernBoundaries={historicalBorders}
           paused={panel !== null}
           onMapReady={(handle) => {

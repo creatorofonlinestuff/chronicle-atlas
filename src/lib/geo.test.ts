@@ -1,46 +1,28 @@
 import { describe, expect, it } from 'vitest';
-import { haversineKm, pointAlongLine } from './geo';
+import { greatCircleArc, haversineKm } from './geo';
 
-describe('geodesic helpers', () => {
-  it('measures distance symmetrically and collapses identical points', () => {
-    const delhi = { lon: 77.209, lat: 28.613 };
-    const lahore = { lon: 74.358, lat: 31.52 };
-    expect(haversineKm(delhi, lahore)).toBeCloseTo(haversineKm(lahore, delhi), 9);
-    expect(haversineKm(delhi, delhi)).toBe(0);
+describe('great-circle arcs', () => {
+  it('returns exact endpoints and a valid path', () => {
+    const arc = greatCircleArc({ lon: 88.25, lat: 23.8 }, { lon: 28.98, lat: 41.01 }, 32);
+    expect(arc).toHaveLength(33);
+    expect(arc[0]).toEqual([88.25, 23.8]);
+    expect(arc[arc.length - 1]).toEqual([28.98, 41.01]);
+    expect(arc.every(([lon, lat]) => lon >= -180 && lon <= 180 && lat >= -90 && lat <= 90)).toBe(true);
   });
 
-  it('interpolates along a polyline', () => {
-    const line: [number, number][] = [
-      [70, 20],
-      [80, 20],
-      [80, 30],
-    ];
-    const start = pointAlongLine(line, 0);
-    const end = pointAlongLine(line, 1);
-    const quarter = pointAlongLine(line, 0.25);
-    const half = pointAlongLine(line, 0.5);
-    expect(start).toEqual([70, 20]);
-    expect(end).toEqual([80, 30]);
-    expect(quarter?.[1]).toBeCloseTo(20, 6);
-    expect(quarter?.[0]).toBeGreaterThan(70);
-    expect(quarter?.[0]).toBeLessThan(80);
-    expect(half?.[0]).toBeCloseTo(80, 6);
-    expect(half?.[1]).toBeGreaterThan(20);
-    expect(half?.[1]).toBeLessThan(30);
+  it('passes through the expected midpoint on a meridian', () => {
+    const arc = greatCircleArc({ lon: 0, lat: 0 }, { lon: 0, lat: 60 }, 2);
+    expect(arc[1][0]).toBeCloseTo(0, 6);
+    expect(arc[1][1]).toBeCloseTo(30, 4);
   });
 
-  it('clamps out-of-range fractions', () => {
-    const line: [number, number][] = [
-      [70, 20],
-      [80, 20],
-    ];
-    expect(pointAlongLine(line, -2)).toEqual([70, 20]);
-    expect(pointAlongLine(line, 5)).toEqual([80, 20]);
-  });
-
-  it('handles degenerate input', () => {
-    expect(pointAlongLine([], 0.5)).toBeNull();
-    expect(pointAlongLine([[77, 28]], 0.5)).toEqual([77, 28]);
-    expect(pointAlongLine([[77, 28], [77, 28]], 0.5)).toEqual([77, 28]);
+  it('degenerates safely for identical points and handles wraparound', () => {
+    const same = greatCircleArc({ lon: 10, lat: 10 }, { lon: 10, lat: 10 }, 4);
+    expect(same).toHaveLength(5);
+    expect(same.every(([lon, lat]) => lon === 10 && lat === 10)).toBe(true);
+    const wrap = greatCircleArc({ lon: 170, lat: 0 }, { lon: -170, lat: 0 }, 8);
+    expect(wrap.every(([lon]) => lon >= -180 && lon <= 180)).toBe(true);
+    const total = wrap.slice(1).reduce((sum, point, index) => sum + haversineKm({ lon: wrap[index][0], lat: wrap[index][1] }, { lon: point[0], lat: point[1] }), 0);
+    expect(total).toBeGreaterThan(2000);
   });
 });

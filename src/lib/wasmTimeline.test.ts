@@ -1,10 +1,14 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
   clusterLanes,
+  createZeroCopyTimeline,
   engineFor,
   eventsInRange,
   intervalsInRange,
+  supportsZeroCopy,
+  type DatedPoint,
   type WasmTimelineModule,
+  type ZeroCopyWasmTimeline,
 } from './wasmTimeline';
 
 function mulberry32(seed: number): () => number {
@@ -53,6 +57,111 @@ const referenceWasm: WasmTimelineModule = {
     return Uint32Array.from(out);
   },
 };
+
+function fakeZeroCopy(): ZeroCopyWasmTimeline {
+  let starts = new Float64Array(0);
+  let ends = new Float64Array(0);
+  let lons = new Float64Array(0);
+  let lats = new Float64Array(0);
+  let out = new Uint32Array(0);
+  let lanes = new Uint32Array(0);
+  let count = 0;
+  return {
+    prepare_events(size) {
+      starts = new Float64Array(size);
+      ends = new Float64Array(size);
+      lons = new Float64Array(size);
+      lats = new Float64Array(size);
+      out = new Uint32Array(size);
+      lanes = new Uint32Array(size);
+    },
+    starts_view: () => starts,
+    ends_view: () => ends,
+    lons_view: () => lons,
+    lats_view: () => lats,
+    build_index() {},
+    query_index(start, end, minLon, minLat, maxLon, maxLat, laneCount) {
+      const [lo, hi] = start <= end ? [start, end] : [end, start];
+      count = 0;
+      for (let i = 0; i < starts.length; i += 1) {
+        const a = Math.min(starts[i], ends[i]);
+        const b = Math.max(starts[i], ends[i]);
+        if (b < lo || a > hi) continue;
+        if (lons[i] < minLon || lons[i] > maxLon || lats[i] < minLat || lats[i] > maxLat) continue;
+        out[count] = i;
+        lanes[count] = count % Math.max(1, laneCount);
+        count += 1;
+      }
+      return count;
+    },
+    indices_view: () => out.subarray(0, count),
+    lanes_view: () => lanes.subarray(0, count),
+  };
+}
+
+describe('zero-copy Wasm index', () => {
+  const events: DatedPoint[] = [
+    { start: -500, end: 500, lon: 80, lat: 25 },
+    { start: 100, end: 300, lon: 20, lat: 10 },
+    { start: 1200, end: 1300, lon: 80, lat: 25 },
+    { start: 1400, end: 1500, lon: -60, lat: -20 },
+  ];
+
+  it('detects the zero-copy capability set', () => {
+    expect(supportsZeroCopy(fakeZeroCopy())).toBe(true);
+    expect(supportsZeroCopy({ timeline_hash_wasm: () => 'x' })).toBe(false);
+    expect(supportsZeroCopy(null)).toBe(false);
+  });
+
+  it('writes inputs into Wasm views and queries without copying results back', () => {
+    const timeline = createZeroCopyTimeline(fakeZeroCopy(), events);
+    expect(timeline).not.toBeNull();
+    expect(timeline?.size).toBe(4);
+    const result = timeline?.query(-100, 250, [-180, -90, 180, 90], 3);
+    expect(result?.count).toBe(2);
+    expect([...(result?.indices ?? [])]).toEqual([0, 1]);
+    expect([...(result?.lanes ?? [])]).toEqual([0, 1]);
+    const spatial = timeline?.query(-100, 250, [70, 20, 90, 30], 2);
+    expect([...(spatial?.indices ?? [])]).toEqual([0]);
+    expect(spatial?.count).toBe(1);
+  });
+
+  it('matches the TS interval fallback on random data', () => {
+    const random = mulberry32(7);
+    const generated: DatedPoint[] = Array.from({ length: 300 }, () => {
+      const start = Math.round(random() * 5000 - 3000);
+      return {
+        start,
+        end: start + Math.round(random() * 400),
+        lon: random() * 340 - 170,
+        lat: random() * 160 - 80,
+      };
+    });
+    const timeline = createZeroCopyTimeline(fakeZeroCopy(), generated);
+    for (let run = 0; run < 30; run += 1) {
+      const lo = random() * 5000 - 3000;
+      const hi = lo + random() * 500;
+      const minLon = random() * 340 - 170;
+      const minLat = random() * 160 - 80;
+      const bbox: [number, number, number, number] = [minLon, minLat, minLon + 80, minLat + 50];
+      const expected = generated
+        .map((event, index) => ({ event, index }))
+        .filter(({ event }) => {
+          const a = Math.min(event.start, event.end);
+          const b = Math.max(event.start, event.end);
+          return b >= lo && a <= hi && event.lon >= bbox[0] && event.lon <= bbox[2] && event.lat >= bbox[1] && event.lat <= bbox[3];
+        })
+        .map(({ index }) => index);
+      const actual = [...(timeline?.query(lo, hi, bbox, 3).indices ?? [])];
+      expect(actual).toEqual(expected);
+    }
+  });
+
+  it('returns null for an empty corpus or a module without the bridge', () => {
+    expect(createZeroCopyTimeline(fakeZeroCopy(), [])).toBeNull();
+    expect(createZeroCopyTimeline({ timeline_hash_wasm: () => 'x' }, events)).toBeNull();
+  });
+});
 
 describe('Wasm timeline adapter', () => {
   it('uses inclusive, order-independent ranges in the TS fallback', () => {

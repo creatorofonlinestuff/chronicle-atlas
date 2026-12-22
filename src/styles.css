@@ -6593,8 +6593,7 @@ select:focus-visible {
   will-change: transform;
   transform: translateZ(0);
   backface-visibility: hidden;
-  /* The transform is updated at ~20 Hz but interpolated on the compositor,
-     so the cursor stays smooth at 60 FPS without main-thread repaints. */
+  /* Updated at ~10 Hz but interpolated on the compositor. */
   transition: transform 220ms linear;
   pointer-events: none;
 }
@@ -7673,4 +7672,121 @@ select:focus-visible {
 .case-empty {
   content-visibility: auto;
   contain-intrinsic-size: 420px;
+}
+
+/* comparison matrix and causal graph */
+
+.compare-matrix-block {
+  display: grid;
+  gap: 5px;
+  padding-top: 9px;
+  border-top: 1px solid var(--line);
+}
+
+.compare-matrix {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 4px;
+  margin: 0;
+}
+
+.compare-matrix > div {
+  padding: 5px 6px;
+  border: 1px solid var(--line-soft);
+  background: rgba(255, 255, 255, 0.35);
+  min-width: 0;
+}
+
+.compare-matrix dt {
+  font-family: var(--mono);
+  font-size: 7.5px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.compare-matrix dd {
+  margin: 2px 0 0;
+  font-family: var(--serif);
+  font-size: 13px;
+  line-height: 1.1;
+  overflow-wrap: anywhere;
+}
+
+.compare-meter {
+  height: 4px;
+  background: var(--line-soft);
+}
+
+.compare-meter span {
+  display: block;
+  height: 100%;
+  background: linear-gradient(90deg, var(--teal), var(--gold), var(--burgundy));
+  transition: width 0.25s ease;
+}
+
+.compare-graph {
+  display: grid;
+  gap: 2px;
+  font-size: 10px;
+  line-height: 1.45;
+}
+
+.compare-graph p {
+  margin: 0;
+}
+
+.compare-graph b {
+  font-family: var(--mono);
+  font-size: 8.5px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--burgundy);
+}
+
+@media (max-width: 600px) {
+  .compare-matrix {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* historical settlement / toponym markers */
+.historic-place-marker {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1px 4px;
+  background: rgba(250, 243, 232, 0.88);
+  border: 1px solid rgba(47, 93, 107, 0.25);
+  font-family: var(--serif);
+  font-size: 9px;
+  line-height: 1.3;
+  color: var(--ink-soft);
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.historic-place-marker i {
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: var(--teal);
+}
+
+.historic-place-marker.gazetteer {
+  border-color: rgba(107, 29, 47, 0.3);
+}
+
+.historic-place-marker.gazetteer i {
+  background: var(--burgundy);
+}
+
+.historic-place-marker b {
+  font-weight: 500;
+}
+
+@media (max-width: 800px) {
+  .historic-place-marker b {
+    display: none;
+  }
 }
