@@ -256,7 +256,7 @@ export async function askHistorian(
       context: context.slice(0, 12000),
       allowedCitations: related.map((entry) => entry.id),
     },
-    30000,
+    55000,
   );
   const answer = typeof response?.answer === 'string' ? response.answer.trim().slice(0, 2200) : '';
   if (!answer) return offline;

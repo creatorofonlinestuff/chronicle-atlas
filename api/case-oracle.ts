@@ -40,7 +40,7 @@ function parseBody(body: unknown): Record<string, unknown> {
   return typeof body === 'object' && body !== null ? (body as Record<string, unknown>) : {};
 }
 
-async function fetchJson(url: string, init: RequestInit, timeoutMs = 20000): Promise<unknown | null> {
+async function fetchJson(url: string, init: RequestInit, timeoutMs = 12000): Promise<unknown | null> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
@@ -213,10 +213,17 @@ export default async function handler(req: ApiRequest, res: ApiResponse): Promis
   const prompt = buildPrompt(body, context, allowed);
   const available = providers();
   let lastReason = available.length ? 'no grounded answer' : 'no provider key is configured';
+  const startedAt = Date.now();
+  const deadlineMs = 45000;
+  let expired = false;
   for (const provider of available) {
     let correction = '';
     // One corrective retry per provider, then cascade to the next provider.
     for (let attempt = 0; attempt < 2; attempt += 1) {
+      if (Date.now() - startedAt > deadlineMs) {
+        expired = true;
+        break;
+      }
       const raw = await provider.call(prompt + correction);
       if (!raw) break;
       const inspection = inspectAnswer(extractJson(raw), context, allowed);
@@ -227,7 +234,9 @@ export default async function handler(req: ApiRequest, res: ApiResponse): Promis
       lastReason = inspection.reason ?? 'rejected by grounding';
       correction = `\n\nCORRECTION: the previous answer was rejected because ${lastReason}. Rewrite it using only years and [CS:id] citations that appear in CONTEXT.`;
     }
+    if (expired) break;
   }
+  if (expired) lastReason = `${lastReason} (the 45 second oracle budget expired)`;
   res.status(200).json({
     source: 'archive',
     answer: null,
