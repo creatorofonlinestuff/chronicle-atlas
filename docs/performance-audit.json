@@ -1,0 +1,25 @@
+{
+  "generatedAt": "2026-12-22T18:11:56.780Z",
+  "url": "http://127.0.0.1:4173/?stress=500",
+  "viewport": "1440x900",
+  "threshold": {
+    "medianFrameMs": 18,
+    "fps": 55
+  },
+  "pass": true,
+  "consoleErrors": [],
+  "result": {
+    "frames": 80,
+    "medianFrameMs": 16.7,
+    "p95FrameMs": 300,
+    "worstFrameMs": 700,
+    "fps": 59.9,
+    "longFrames": 37,
+    "scrubs": 80,
+    "scrubMedianMs": 20.8,
+    "scrubP95Ms": 314,
+    "distinctYears": 80,
+    "timelineEngine": "Rust/Wasm",
+    "stressBand": "STRESS · 500"
+  }
+}

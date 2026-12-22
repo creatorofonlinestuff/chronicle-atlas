@@ -12,6 +12,9 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "audit:visual": "node scripts/visual-audit.mjs",
+    "audit:perf": "node scripts/perf-audit.mjs",
+    "build:wasm": "node scripts/build-wasm.mjs",
+    "build:eras": "node scripts/build-era-boundaries.mjs",
     "test:py": "python -m pytest tests/python -q",
     "test:go": "go test ./go-tests/...",
     "test:rust": "cargo test --manifest-path rust-timeline/Cargo.toml"

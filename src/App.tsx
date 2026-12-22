@@ -43,7 +43,10 @@ import type {
 import { callJson } from './lib/api';
 import { playChime } from './lib/audio';
 import { fetchHistoricalBoundaries, type BoundaryResult } from './lib/historicalBoundaries';
+import { loadEraBoundaries, politiesAtPoint } from './lib/eraBoundaries';
 import { enrichCaseStudy, type KnowledgeDossier } from './lib/historicalKnowledge';
+import type { WasmTimelineModule } from './lib/wasmTimeline';
+import { generateStressEvents, validStressEvents } from './lib/stressBenchmark';
 import { choicesFromShare, encodeState, parseHash, shareUrl } from './lib/encode';
 import { haversineKm } from './lib/geo';
 import { buildBroadsheet } from './lib/broadsheet';
@@ -180,6 +183,7 @@ export default function App() {
   const [boundaryLoading, setBoundaryLoading] = useState(false);
   const [caseDossier, setCaseDossier] = useState<KnowledgeDossier | null>(null);
   const [caseDossierLoading, setCaseDossierLoading] = useState(false);
+  const [wasmTimeline, setWasmTimeline] = useState<WasmTimelineModule | null>(null);
   const [archiveTab, setArchiveTab] = useState<ArchiveTab>('sources');
   const [customScenarios, setCustomScenarios] = useState<Scenario[]>(boot.customScenarios);
   const [notes, setNotes] = useState<ChronicleNote[]>(() => noteStore.load() ?? []);
@@ -293,9 +297,19 @@ export default function App() {
   );
   const fogReadout = useMemo(() => particleReadout(fog), [fog]);
 
+  const stressCount = useMemo(() => {
+    if (typeof window === 'undefined') return 0;
+    const raw = new URLSearchParams(window.location.search).get('stress');
+    const value = Number(raw);
+    return Number.isFinite(value) ? Math.min(500, Math.max(0, Math.round(value))) : 0;
+  }, []);
+  const stressEvents = useMemo(
+    () => (stressCount ? validStressEvents(generateStressEvents(stressCount)) : []),
+    [stressCount],
+  );
   const casePins = useMemo(
-    () =>
-      studiesForTheme(CASE_STUDIES, caseTheme).map((study) => ({
+    () => [
+      ...studiesForTheme(CASE_STUDIES, caseTheme).map((study) => ({
         id: study.id,
         title: study.title,
         year: study.span.anchor,
@@ -303,17 +317,32 @@ export default function App() {
         lat: study.coord.lat,
         theme: study.themes[0],
       })),
-    [caseTheme],
+      ...stressEvents.map((event) => ({
+        id: event.id,
+        title: event.label,
+        year: event.year,
+        lon: event.lon,
+        lat: event.lat,
+        theme: event.theme,
+      })),
+    ],
+    [caseTheme, stressEvents],
   );
   const boundaryYear = selectedCaseId
     ? CASE_STUDY_BY_ID[selectedCaseId]?.span.anchor ?? caseYear
     : Math.round(caseYear / 25) * 25;
+  const selectedCase = selectedCaseId ? CASE_STUDY_BY_ID[selectedCaseId] ?? null : null;
+  const politiesAtSelected = boundaryResult && selectedCase
+    ? politiesAtPoint(boundaryResult.collection, selectedCase.coord.lon, selectedCase.coord.lat)
+    : [];
   const boundaryStatus: BoundaryStatus = {
     enabled: historicalBorders,
     loading: boundaryLoading,
-    note:
-      boundaryResult?.note ??
-      'Scrub or select a case; dated OpenHistoricalMap outlines will load for that viewport.',
+    note: boundaryResult
+      ? `${boundaryResult.note}${
+          politiesAtSelected.length ? ` At this site: ${politiesAtSelected.join(', ')}.` : ''
+        }`
+      : 'Scrub or select a case; bundled era polities load first, then dated OpenHistoricalMap outlines.',
   };
 
   useEffect(() => {
@@ -333,11 +362,22 @@ export default function App() {
         Math.min(180, study.coord.lon + 6),
         Math.min(85, study.coord.lat + 5),
       ];
-      void fetchHistoricalBoundaries({ bbox, year: boundaryYear }).then((result) => {
+      void (async () => {
+        // Layer order: bundled era snapshot -> live OpenHistoricalMap -> CShapes
+        // snapshot (only if someone drops one into public/data). The bundled
+        // layer means every case study year resolves to something.
+        const bundled = await loadEraBoundaries({ year: boundaryYear, bbox });
+        if (!alive) return;
+        if (bundled && bundled.collection.features.length) {
+          setBoundaryResult(bundled);
+          setBoundaryLoading(false);
+          return;
+        }
+        const result = await fetchHistoricalBoundaries({ bbox, year: boundaryYear });
         if (!alive) return;
         setBoundaryResult(result);
         setBoundaryLoading(false);
-      });
+      })();
     }, 300);
     return () => {
       alive = false;
@@ -360,7 +400,10 @@ export default function App() {
 
   const openCaseStudy = useCallback((id: string) => {
     const study = CASE_STUDY_BY_ID[id];
-    if (!study) return;
+    if (!study) {
+      if (id.startsWith('stress-')) setToast('Synthetic benchmark event \u2014 not a historical case study.');
+      return;
+    }
     setSelectedCaseId(id);
     setCaseYear(study.span.anchor);
     setPanel('cases');
@@ -677,9 +720,10 @@ export default function App() {
       try {
         const mod = (await import(
           /* @vite-ignore */ `${import.meta.env.BASE_URL}wasm/chronicle_atlas.js`
-        )) as { default?: () => Promise<unknown>; timeline_hash?: (s: string) => string };
+        )) as WasmTimelineModule;
         if (typeof mod.default === 'function') await mod.default();
-        if (alive && typeof mod.timeline_hash === 'function') {
+        if (alive && typeof mod.timeline_hash_wasm === 'function') {
+          setWasmTimeline(mod as WasmTimelineModule);
           setEngines((e) => ({ ...e, timeline: 'wasm' }));
         }
       } catch {
@@ -1219,6 +1263,7 @@ export default function App() {
           onCaseStudyClick={openCaseStudy}
           historicalBoundaries={boundaryResult?.collection ?? null}
           hideModernBoundaries={historicalBorders}
+          paused={panel !== null}
           onMapReady={(handle) => {
             mapHandle.current = handle;
           }}
@@ -1493,6 +1538,8 @@ export default function App() {
             dossier={caseDossier}
             dossierLoading={caseDossierLoading}
             online={import.meta.env.VITE_ORACLE_ENABLED === '1'}
+            wasmTimeline={wasmTimeline}
+            stressEvents={stressEvents}
             onYear={setCaseYear}
             onTheme={setCaseTheme}
             onSelect={(id) => {

@@ -15,8 +15,13 @@ interface GeminiResponse {
   candidates?: { content?: { parts?: { text?: string }[] } }[];
 }
 
-interface OpenRouterResponse {
+interface ChatResponse {
   choices?: { message?: { content?: string } }[];
+}
+
+interface Provider {
+  name: 'gemini' | 'openrouter' | 'openai' | 'mistral';
+  call: (prompt: string) => Promise<string | null>;
 }
 
 function text(value: unknown, fallback = ''): string {
@@ -80,14 +85,26 @@ export function ungroundedYears(answer: string, context: string): string[] {
     .map((claim) => claim.raw);
 }
 
-function sanitizeAnswer(raw: Record<string, unknown> | null, context: string, allowed: string[]): string | null {
-  if (!raw || typeof raw.answer !== 'string') return null;
+export interface AnswerInspection {
+  answer?: string;
+  reason?: string;
+}
+
+export function inspectAnswer(
+  raw: Record<string, unknown> | null,
+  context: string,
+  allowed: string[],
+): AnswerInspection {
+  if (!raw || typeof raw.answer !== 'string') return { reason: 'the response had no answer string' };
   const answer = raw.answer.trim().slice(0, 2200);
-  if (answer.length < 40) return null;
-  if (ungroundedYears(answer, context).length) return null;
+  if (answer.length < 40) return { reason: 'the answer was too short to be substantive' };
+  const years = ungroundedYears(answer, context);
+  if (years.length) return { reason: `ungrounded year(s) ${years.join(', ')}` };
   const cited = citations(answer);
-  if (!cited.length || cited.some((id) => !allowed.includes(id))) return null;
-  return answer;
+  if (!cited.length) return { reason: 'the answer had no [CS:id] citation' };
+  const unknown = cited.filter((id) => !allowed.includes(id));
+  if (unknown.length) return { reason: `unknown citation(s) ${unknown.join(', ')}` };
+  return { answer };
 }
 
 function buildPrompt(body: Record<string, unknown>, context: string, allowed: string[]): string {
@@ -126,22 +143,56 @@ async function askGemini(key: string, prompt: string): Promise<string | null> {
   return data?.candidates?.[0]?.content?.parts?.[0]?.text ?? null;
 }
 
-async function askOpenRouter(key: string, prompt: string): Promise<string | null> {
-  const model = process.env.OPENROUTER_MODEL || 'openrouter/auto';
-  const data = (await fetchJson(
-    'https://openrouter.ai/api/v1/chat/completions',
-    {
-      method: 'POST',
-      headers: { 'content-type': 'application/json', authorization: `Bearer ${key}` },
-      body: JSON.stringify({
-        model,
-        temperature: 0.2,
-        max_tokens: 700,
-        messages: [{ role: 'user', content: prompt }],
-      }),
-    },
-  )) as OpenRouterResponse | null;
+async function askChat(
+  endpoint: string,
+  key: string,
+  model: string,
+  prompt: string,
+): Promise<string | null> {
+  const data = (await fetchJson(endpoint, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', authorization: `Bearer ${key}` },
+    body: JSON.stringify({
+      model,
+      temperature: 0.2,
+      max_tokens: 700,
+      messages: [{ role: 'user', content: prompt }],
+    }),
+  })) as ChatResponse | null;
   return data?.choices?.[0]?.message?.content ?? null;
+}
+
+function providers(): Provider[] {
+  const list: Provider[] = [];
+  const gemini = process.env.GEMINI_API_KEY;
+  if (gemini && gemini.length >= 20 && !gemini.startsWith('[')) {
+    list.push({ name: 'gemini', call: (prompt) => askGemini(gemini, prompt) });
+  }
+  const openrouter = process.env.OPENROUTER_API_KEY;
+  if (openrouter) {
+    const model = process.env.OPENROUTER_MODEL || 'openrouter/auto';
+    list.push({
+      name: 'openrouter',
+      call: (prompt) => askChat('https://openrouter.ai/api/v1/chat/completions', openrouter, model, prompt),
+    });
+  }
+  const openai = process.env.OPENAI_API_KEY;
+  if (openai) {
+    const model = process.env.OPENAI_MODEL || 'gpt-4o-mini';
+    list.push({
+      name: 'openai',
+      call: (prompt) => askChat('https://api.openai.com/v1/chat/completions', openai, model, prompt),
+    });
+  }
+  const mistral = process.env.MISTRAL_API_KEY;
+  if (mistral) {
+    const model = process.env.MISTRAL_MODEL || 'mistral-small-latest';
+    list.push({
+      name: 'mistral',
+      call: (prompt) => askChat('https://api.mistral.ai/v1/chat/completions', mistral, model, prompt),
+    });
+  }
+  return list;
 }
 
 export default async function handler(req: ApiRequest, res: ApiResponse): Promise<void> {
@@ -160,22 +211,26 @@ export default async function handler(req: ApiRequest, res: ApiResponse): Promis
     return;
   }
   const prompt = buildPrompt(body, context, allowed);
-
-  const geminiKey = process.env.GEMINI_API_KEY;
-  const usableGeminiKey = geminiKey && geminiKey.length >= 20 && !geminiKey.startsWith('[') ? geminiKey : undefined;
-  const openRouterKey = process.env.OPENROUTER_API_KEY;
-  let raw: string | null = null;
-  if (usableGeminiKey) raw = await askGemini(usableGeminiKey, prompt);
-  if (!raw && openRouterKey) raw = await askOpenRouter(openRouterKey, prompt);
-
-  const answer = raw ? sanitizeAnswer(extractJson(raw), context, allowed) : null;
-  if (answer) {
-    res.status(200).json({ source: 'oracle', answer });
-    return;
+  const available = providers();
+  let lastReason = available.length ? 'no grounded answer' : 'no provider key is configured';
+  for (const provider of available) {
+    let correction = '';
+    // One corrective retry per provider, then cascade to the next provider.
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      const raw = await provider.call(prompt + correction);
+      if (!raw) break;
+      const inspection = inspectAnswer(extractJson(raw), context, allowed);
+      if (inspection.answer) {
+        res.status(200).json({ source: 'oracle', provider: provider.name, answer: inspection.answer });
+        return;
+      }
+      lastReason = inspection.reason ?? 'rejected by grounding';
+      correction = `\n\nCORRECTION: the previous answer was rejected because ${lastReason}. Rewrite it using only years and [CS:id] citations that appear in CONTEXT.`;
+    }
   }
   res.status(200).json({
     source: 'archive',
     answer: null,
-    note: 'No grounded oracle answer was available. The client\u2019s deterministic archive answer stands.',
+    note: `No grounded oracle answer was available (${lastReason}). The client's deterministic archive answer stands.`,
   });
 }

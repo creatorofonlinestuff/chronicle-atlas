@@ -12,7 +12,7 @@ import { readCache, writeCache, type FetchLike } from './historicalKnowledge';
 
 export const OHM_OVERPASS_ENDPOINT = 'https://overpass-api.openhistoricalmap.org/api/interpreter';
 
-export type BoundaryDataset = 'ohm' | 'cshapes' | 'pleiades' | 'awmc';
+export type BoundaryDataset = 'ohm' | 'cshapes' | 'pleiades' | 'awmc' | 'historical-basemaps';
 
 export interface HistoricalBoundaryOptions {
   bbox: [west: number, south: number, east: number, north: number];

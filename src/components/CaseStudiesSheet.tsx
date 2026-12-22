@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useState } from 'react';
-import { Compass, Globe2, Layers3, MapPin, Milestone, MousePointerClick, Timer } from 'lucide-react';
+import { memo, useEffect, useMemo, useRef, useState } from 'react';
+import { ArrowLeftRight, Compass, Cpu, Globe2, Layers3, MapPin, Milestone, MousePointerClick, Timer } from 'lucide-react';
 import type { CaseStudy, CaseStudyTheme } from '../data/caseStudies';
 import {
   CASE_STUDY_ERAS,
@@ -7,10 +7,18 @@ import {
   THEME_META,
   formatHistoricalSpan,
   formatHistoricalYear,
-  isYearInSpan,
   studiesForTheme,
 } from '../data/caseStudies';
 import type { KnowledgeDossier } from '../lib/historicalKnowledge';
+import type { StressEvent } from '../lib/stressBenchmark';
+import {
+  clusterLanes,
+  engineFor,
+  eventsInRange,
+  intervalsInRange,
+  type WasmTimelineModule,
+} from '../lib/wasmTimeline';
+import { CaseComparison } from './CaseComparison';
 import { CaseStudyAnalysis } from './CaseStudyAnalysis';
 import { Sheet, SheetContent } from './ui/sheet';
 
@@ -30,6 +38,9 @@ interface CaseStudiesSheetProps {
   dossier: KnowledgeDossier | null;
   dossierLoading: boolean;
   online: boolean;
+  wasmTimeline?: WasmTimelineModule | null;
+  /** Synthetic events from ?stress=500, rendered as a separate benchmark band. */
+  stressEvents?: StressEvent[];
   onYear: (year: number) => void;
   onTheme: (theme: CaseStudyTheme | 'all') => void;
   onSelect: (id: string | null) => void;
@@ -42,21 +53,37 @@ interface CaseStudiesSheetProps {
 const MIN_YEAR = -2600;
 const MAX_YEAR = 1991;
 
-function assignLanes(studies: CaseStudy[]): Map<string, number> {
-  const sorted = [...studies].sort((a, b) => a.span.anchor - b.span.anchor);
-  const laneEnds = [Number.NEGATIVE_INFINITY, Number.NEGATIVE_INFINITY, Number.NEGATIVE_INFINITY];
-  const lanes = new Map<string, number>();
-  for (const study of sorted) {
-    const position = ((study.span.anchor - MIN_YEAR) / (MAX_YEAR - MIN_YEAR)) * 100;
-    let lane = laneEnds.findIndex((end) => position - end >= 2.4);
-    if (lane < 0) {
-      lane = laneEnds.indexOf(Math.min(...laneEnds));
-    }
-    laneEnds[lane] = position;
-    lanes.set(study.id, lane);
-  }
-  return lanes;
+function timelinePosition(year: number): number {
+  return ((year - MIN_YEAR) / (MAX_YEAR - MIN_YEAR)) * 100;
 }
+
+function assignLanes(studies: CaseStudy[], wasm?: WasmTimelineModule | null): Map<string, number> {
+  const sorted = [...studies].sort((a, b) => a.span.anchor - b.span.anchor);
+  const assigned = clusterLanes(sorted.map((study) => timelinePosition(study.span.anchor)), 2.4, 3, wasm);
+  return new Map(sorted.map((study, index) => [study.id, assigned[index] ?? 0]));
+}
+
+const StressBand = memo(function StressBand({ events }: { events: StressEvent[] }) {
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    const context = canvas?.getContext('2d');
+    if (!canvas || !context) return;
+    // A fixed 1000x8 backing store is enough at this scale; CSS stretches it.
+    context.clearRect(0, 0, canvas.width, canvas.height);
+    context.fillStyle = 'rgba(154, 52, 18, 0.42)';
+    for (const event of events) {
+      const x = Math.round(timelinePosition(event.year) * 10);
+      context.fillRect(Math.max(0, Math.min(canvas.width - 1, x)), 0, 1, canvas.height);
+    }
+  }, [events]);
+  return (
+    <div className="case-stress-band" aria-label={`${events.length} synthetic stress events`}>
+      <span className="case-stress-label">STRESS · {events.length}</span>
+      <canvas ref={canvasRef} className="case-stress-canvas" width={1000} height={8} aria-hidden />
+    </div>
+  );
+});
 
 function ShortThemes({ themes }: { themes: CaseStudyTheme[] }) {
   return (
@@ -70,13 +97,133 @@ function ShortThemes({ themes }: { themes: CaseStudyTheme[] }) {
   );
 }
 
+/**
+ * The register does not depend on the scrub year. Keeping it memoised means a
+ * scrub repaints the timeline only, not thirty card backgrounds and badges.
+ */
+const CaseRegister = memo(function CaseRegister({
+  studies,
+  selectedId,
+  onSelect,
+}: {
+  studies: CaseStudy[];
+  selectedId: string | null;
+  onSelect: (id: string) => void;
+}) {
+  return (
+    <ol className="case-list">
+      {studies.map((study) => (
+        <li key={study.id}>
+          <button
+            type="button"
+            className={`case-card ${selectedId === study.id ? 'selected' : ''}`}
+            onClick={() => onSelect(study.id)}
+            aria-label={`Open case ${study.order}: ${study.title}`}
+            aria-current={selectedId === study.id ? 'true' : undefined}
+          >
+            <span className="case-card-order num">{String(study.order).padStart(2, '0')}</span>
+            <span className="case-card-body">
+              <span className="case-card-meta">
+                <span className="num">{formatHistoricalSpan(study.span)}</span>
+                <span className="case-card-region">{study.region}</span>
+              </span>
+              <strong>{study.title}</strong>
+              <span className="case-card-place">
+                <MapPin size={9} strokeWidth={1.8} aria-hidden /> {study.place.historical} → {study.place.modern}
+              </span>
+              <span className="case-card-themes">
+                <ShortThemes themes={study.themes} />
+              </span>
+            </span>
+          </button>
+        </li>
+      ))}
+    </ol>
+  );
+});
+
 export function CaseStudiesSheet(props: CaseStudiesSheetProps) {
-  const [precision, setPrecision] = useState<'year' | 'decade'>('decade');
-  const lanes = useMemo(() => assignLanes(props.studies), [props.studies]);
+  const [precision, setPrecision] = useState<'year' | 'decade'>('year');
+  const [compareOpen, setCompareOpen] = useState(false);
+  const cursorRef = useRef<HTMLSpanElement | null>(null);
+  const readoutRef = useRef<HTMLSpanElement | null>(null);
+  const lastReadoutAt = useRef(0);
+  const lastCursorAt = useRef(0);
+  const pendingYear = useRef<number | null>(null);
+  const commitTimer = useRef<number | undefined>(undefined);
+  const latestYear = useRef(props.year);
+  latestYear.current = props.year;
+  const onYearRef = useRef(props.onYear);
+  onYearRef.current = props.onYear;
+  const lanes = useMemo(() => assignLanes(props.studies, props.wasmTimeline), [props.studies, props.wasmTimeline]);
   const selected = props.selectedId ? props.studies.find((study) => study.id === props.selectedId) ?? null : null;
   const visible = useMemo(() => studiesForTheme(props.studies, props.theme), [props.studies, props.theme]);
-  const activeCount = props.studies.filter((study) => isYearInSpan(props.year, study.span)).length;
+  const activeStudies = useMemo(() => {
+    const indices = intervalsInRange(
+      props.studies.map((study) => study.span.start),
+      props.studies.map((study) => study.span.end),
+      props.year,
+      props.wasmTimeline,
+    );
+    return indices.map((index) => props.studies[index]).filter((study): study is CaseStudy => Boolean(study));
+  }, [props.studies, props.year, props.wasmTimeline]);
+  const engine = engineFor(props.wasmTimeline);
+  const stressNearby = useMemo(() => {
+    const events = props.stressEvents ?? [];
+    if (!events.length) return 0;
+    return eventsInRange(
+      events.map((event) => event.year),
+      props.year - 25,
+      props.year + 25,
+      props.wasmTimeline,
+    ).length;
+  }, [props.stressEvents, props.year, props.wasmTimeline]);
   const step = precision === 'year' ? 1 : 10;
+
+  const togglePrecision = () => {
+    const next = precision === 'year' ? 'decade' : 'year';
+    setPrecision(next);
+    // A decade-stepped range silently snaps its value; commit the snapped year
+    // so the readout and the native control never disagree.
+    if (next === 'decade') props.onYear(Math.round(props.year / 10) * 10);
+  };
+
+  const flushYear = () => {
+    if (commitTimer.current !== undefined) {
+      window.clearTimeout(commitTimer.current);
+      commitTimer.current = undefined;
+    }
+    const year = pendingYear.current;
+    pendingYear.current = null;
+    if (year !== null && year !== latestYear.current) onYearRef.current(year);
+  };
+
+  const scrubYear = (year: number) => {
+    // Immediate DOM feedback for the cursor and readout; the heavier derived
+    // panels (active studies, stress counts, analysis) commit after the scrub
+    // settles or when the pointer/key is released.
+    const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    // Cursor and text updates both force a paint in software rendering.
+    // Cap them at ~20 Hz and ~4.5 Hz respectively while the scrub is in motion;
+    // pointer/key release commits the final state immediately.
+    if (cursorRef.current && now - lastCursorAt.current > 50) {
+      cursorRef.current.style.transform = `translate3d(${timelinePosition(year)}%, 0, 0)`;
+      lastCursorAt.current = now;
+    }
+    if (readoutRef.current && now - lastReadoutAt.current > 220) {
+      readoutRef.current.textContent = formatHistoricalYear(year);
+      lastReadoutAt.current = now;
+    }
+    pendingYear.current = year;
+    if (commitTimer.current !== undefined) window.clearTimeout(commitTimer.current);
+    commitTimer.current = window.setTimeout(flushYear, 400);
+  };
+
+  useEffect(() => () => {
+    if (commitTimer.current !== undefined) window.clearTimeout(commitTimer.current);
+    const year = pendingYear.current;
+    if (year !== null && year !== latestYear.current) onYearRef.current(year);
+  }, []);
 
   useEffect(() => {
     // On mobile the register is replaced by the analysis pane; make sure the
@@ -84,7 +231,7 @@ export function CaseStudiesSheet(props: CaseStudiesSheetProps) {
     // Desktop keeps its place in the register.
     const narrow = typeof window.matchMedia === 'function' && window.matchMedia('(max-width: 1000px)').matches;
     if (narrow) document.querySelector<HTMLElement>('.case-sheet')?.scrollTo({ top: 0, behavior: 'auto' });
-  }, [props.selectedId]);
+  }, [props.selectedId, compareOpen]);
 
   return (
     <Sheet open={props.open} onOpenChange={(next) => { if (!next) props.onClose(); }}>
@@ -125,15 +272,26 @@ export function CaseStudiesSheet(props: CaseStudiesSheetProps) {
               );
             })}
           </div>
-          <button
-            type="button"
-            className={`chip tiny ${props.boundaryStatus.enabled ? 'active' : ''}`}
-            aria-pressed={props.boundaryStatus.enabled}
-            onClick={props.onToggleBoundaries}
-            title="Toggle dated OpenHistoricalMap outlines and hide modern borders"
-          >
-            <Globe2 size={9} strokeWidth={1.8} aria-hidden /> Historical borders
-          </button>
+          <div className="case-toolbar-right">
+            <button
+              type="button"
+              className={`chip tiny ${compareOpen ? 'active' : ''}`}
+              aria-pressed={compareOpen}
+              onClick={() => setCompareOpen((value) => !value)}
+              title="Compare two case studies side by side"
+            >
+              <ArrowLeftRight size={9} strokeWidth={1.8} aria-hidden /> Compare two
+            </button>
+            <button
+              type="button"
+              className={`chip tiny ${props.boundaryStatus.enabled ? 'active' : ''}`}
+              aria-pressed={props.boundaryStatus.enabled}
+              onClick={props.onToggleBoundaries}
+              title="Toggle dated historical polities and hide modern borders"
+            >
+              <Globe2 size={9} strokeWidth={1.8} aria-hidden /> Historical borders
+            </button>
+          </div>
         </div>
 
         {props.boundaryStatus.enabled && (
@@ -145,14 +303,25 @@ export function CaseStudiesSheet(props: CaseStudiesSheetProps) {
 
         <div className="case-timeline" aria-label="Case study timeline">
           <div className="case-timeline-head">
-            <span className="case-year-readout num">{formatHistoricalYear(props.year)}</span>
+            <span className="case-year-readout num" ref={readoutRef}>
+              {formatHistoricalYear(props.year)}
+            </span>
             <span className="muted small">
-              {activeCount} case{activeCount === 1 ? '' : 's'} active at this date · {visible.length} shown by theme
+              {activeStudies.length} case{activeStudies.length === 1 ? '' : 's'} active ·{' '}
+              {activeStudies.length
+                ? `${activeStudies.slice(0, 2).map((study) => study.title).join(' · ')}${
+                    activeStudies.length > 2 ? ` +${activeStudies.length - 2}` : ''
+                  }`
+                : 'no study spans this date'}{' '}
+              · {visible.length} by theme
+            </span>
+            <span className={`chip tiny case-engine-chip ${engine}`} title="Timeline interval queries and lane clustering engine">
+              <Cpu size={9} strokeWidth={1.8} aria-hidden /> {engine === 'wasm' ? 'Rust/Wasm' : 'TS fallback'}
             </span>
             <button
               type="button"
               className="chip tiny"
-              onClick={() => setPrecision((value) => (value === 'year' ? 'decade' : 'year'))}
+              onClick={togglePrecision}
               title="Toggle keyboard scrubbing precision"
             >
               <Timer size={9} strokeWidth={1.8} aria-hidden /> {precision === 'year' ? 'Year' : 'Decade'} step
@@ -185,7 +354,8 @@ export function CaseStudiesSheet(props: CaseStudiesSheetProps) {
               })}
               <span
                 className="case-timeline-cursor"
-                style={{ left: `${((props.year - MIN_YEAR) / (MAX_YEAR - MIN_YEAR)) * 100}%` }}
+                ref={cursorRef}
+                style={{ transform: `translate3d(${timelinePosition(props.year)}%, 0, 0)` }}
               />
             </div>
             <input
@@ -196,13 +366,25 @@ export function CaseStudiesSheet(props: CaseStudiesSheetProps) {
               step={step}
               value={props.year}
               aria-label="Case study timeline year"
-              onChange={(event) => props.onYear(Number(event.target.value))}
+              onChange={(event) => scrubYear(Number(event.target.value))}
+              onPointerUp={flushYear}
+              onKeyUp={flushYear}
+              onBlur={flushYear}
             />
             <div className="case-timeline-labels" aria-hidden>
               <span>2600 BCE</span>
               <span>1 BCE / 1 CE</span>
               <span>1991 CE</span>
             </div>
+            {props.stressEvents?.length ? (
+              <>
+                <StressBand events={props.stressEvents} />
+                <p className="muted small case-stress-readout">
+                  {stressNearby} of {props.stressEvents.length} synthetic events within ±25 years · benchmark via{' '}
+                  <code>?stress=500</code>
+                </p>
+              </>
+            ) : null}
           </div>
           <div className="case-era-bookmarks" role="group" aria-label="Era bookmarks">
             {CASE_STUDY_ERAS.map((era) => (
@@ -213,47 +395,28 @@ export function CaseStudiesSheet(props: CaseStudiesSheetProps) {
           </div>
         </div>
 
-        <div className={`case-sheet-body ${selected ? 'has-selection' : ''}`}>
+        <div className={`case-sheet-body ${selected || compareOpen ? 'has-selection' : ''}`}>
           <div className="case-list-pane">
             <div className="case-list-head">
               <span className="kicker">Chronological register</span>
               <span className="muted small">{visible.length} entries</span>
             </div>
-            <ol className="case-list">
-              {visible.map((study) => {
-                const active = isYearInSpan(props.year, study.span);
-                return (
-                  <li key={study.id}>
-                    <button
-                      type="button"
-                      className={`case-card ${selected?.id === study.id ? 'selected' : ''} ${active ? 'active' : ''}`}
-                      onClick={() => props.onSelect(study.id)}
-                      aria-label={`Open case ${study.order}: ${study.title}`}
-                      aria-current={selected?.id === study.id ? 'true' : undefined}
-                    >
-                      <span className="case-card-order num">{String(study.order).padStart(2, '0')}</span>
-                      <span className="case-card-body">
-                        <span className="case-card-meta">
-                          <span className="num">{formatHistoricalSpan(study.span)}</span>
-                          <span className="case-card-region">{study.region}</span>
-                        </span>
-                        <strong>{study.title}</strong>
-                        <span className="case-card-place">
-                          <MapPin size={9} strokeWidth={1.8} aria-hidden /> {study.place.historical} → {study.place.modern}
-                        </span>
-                        <span className="case-card-themes">
-                          <ShortThemes themes={study.themes} />
-                        </span>
-                      </span>
-                    </button>
-                  </li>
-                );
-              })}
-            </ol>
+            <CaseRegister studies={visible} selectedId={selected?.id ?? null} onSelect={props.onSelect} />
           </div>
 
           <div className="case-detail-pane">
-            {selected ? (
+            {compareOpen ? (
+              <CaseComparison
+                studies={props.studies}
+                initialA={selected?.id ?? 'plassey'}
+                initialB={
+                  (selected?.id ?? 'plassey') === 'constantinople-1453' ? 'meiji' : 'constantinople-1453'
+                }
+                online={props.online}
+                onBack={() => setCompareOpen(false)}
+                onFly={props.onFly}
+              />
+            ) : selected ? (
               <CaseStudyAnalysis
                 study={selected}
                 studies={props.studies}
@@ -265,6 +428,8 @@ export function CaseStudiesSheet(props: CaseStudiesSheetProps) {
                   if (next) {
                     props.onSelect(id);
                     props.onYear(next.span.anchor);
+                    // A synchronicity jump also moves the camera to the linked region.
+                    props.onFly(next);
                   }
                 }}
                 onFly={props.onFly}

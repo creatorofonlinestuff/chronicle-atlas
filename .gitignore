@@ -20,6 +20,9 @@ logs/
 *.log
 npm-debug.log*
 
+# local data caches (raw dataset downloads; generated output is committed)
+.cache/
+
 # test artifacts
 coverage/
 .vitest/

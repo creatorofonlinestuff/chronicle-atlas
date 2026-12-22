@@ -73,6 +73,12 @@ interface MapWorkspaceProps {
   historicalBoundaries?: BoundaryCollection | null;
   /** Hide the base style's modern political boundaries while the historical overlay is active. */
   hideModernBoundaries?: boolean;
+  /**
+   * Freeze the WebGL canvas to a static snapshot while a full sheet is open.
+   * The live map remains mounted underneath, but compositing a 1440x900 WebGL
+   * surface behind a sheet is the dominant cost in software rendering.
+   */
+  paused?: boolean;
   flyTarget?: { lon: number; lat: number; zoom?: number; key: number } | null;
   initialCamera?: { lon: number; lat: number; zoom: number } | null;
   onHubClick: (hub: Hub) => void;
@@ -108,6 +114,7 @@ export function MapWorkspace(props: MapWorkspaceProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const refs = useRef<MapRefs>({ map: null, markers: [], loaded: false });
   const [mapReady, setMapReady] = useState(false);
+  const [frozenMap, setFrozenMap] = useState<string | null>(null);
   const callbacks = useRef({
     onHubClick: props.onHubClick,
     onDecisionClick: props.onDecisionClick,
@@ -386,6 +393,30 @@ export function MapWorkspace(props: MapWorkspaceProps) {
   useEffect(() => {
     const map = refs.current.map;
     if (!map || !refs.current.loaded) return;
+    const canvas = map.getCanvas();
+    if (props.paused) {
+      try {
+        // A half-resolution JPEG is enough for a contextual backdrop and is
+        // much cheaper to composite than the full-resolution WebGL surface.
+        const snapshot = document.createElement('canvas');
+        snapshot.width = Math.min(960, canvas.width);
+        snapshot.height = Math.max(1, Math.round((snapshot.width / Math.max(1, canvas.width)) * canvas.height));
+        snapshot.getContext('2d')?.drawImage(canvas, 0, 0, snapshot.width, snapshot.height);
+        setFrozenMap(snapshot.toDataURL('image/jpeg', 0.72));
+      } catch {
+        setFrozenMap(null);
+      }
+      canvas.style.visibility = 'hidden';
+    } else {
+      canvas.style.visibility = '';
+      setFrozenMap(null);
+      map.triggerRepaint();
+    }
+  }, [props.paused, mapReady]);
+
+  useEffect(() => {
+    const map = refs.current.map;
+    if (!map || !refs.current.loaded) return;
     const features = (props.caseStudies ?? []).map((pin) => ({
       type: 'Feature' as const,
       properties: { id: pin.id, title: pin.title, year: pin.year, theme: pin.theme },
@@ -528,7 +559,14 @@ export function MapWorkspace(props: MapWorkspaceProps) {
     return () => window.clearInterval(timer);
   }, []);
 
-  return <div className="map-canvas" ref={containerRef} aria-label="Interactive cartographic workspace" />;
+  return (
+    <div className="map-canvas-wrap">
+      <div className="map-canvas" ref={containerRef} aria-label="Interactive cartographic workspace" />
+      {frozenMap && (
+        <img className="map-freeze" src={frozenMap} alt="" aria-hidden="true" draggable={false} />
+      )}
+    </div>
+  );
 }
 
 function setSourceData(map: MLMap, id: string, data: unknown): void {
@@ -764,6 +802,24 @@ function setSources(map: MLMap): void {
     type: 'line',
     source: 'recon-ellipse',
     paint: { 'line-color': '#3F6C7A', 'line-width': 1.2, 'line-dasharray': [2, 2], 'line-opacity': 0.85 },
+  });
+  addLayer({
+    id: 'historical-boundaries-fill',
+    type: 'fill',
+    source: 'historical-boundaries',
+    paint: {
+      'fill-color': [
+        'match',
+        ['get', 'tint'],
+        0, '#6B1D2F',
+        1, '#B45309',
+        2, '#2F5D6B',
+        3, '#4A5D23',
+        4, '#9A3412',
+        '#7C5E3B',
+      ],
+      'fill-opacity': ['case', ['has', 'tint'], 0.11, 0],
+    },
   });
   addLayer({
     id: 'historical-boundaries-line',

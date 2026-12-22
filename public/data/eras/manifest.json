@@ -1,0 +1,715 @@
+{
+  "version": 1,
+  "generatedAt": "2026-12-22T16:35:20.789Z",
+  "source": "historical-basemaps",
+  "sourceUrl": "https://github.com/aourednik/historical-basemaps",
+  "license": "GPL-3.0",
+  "licenseUrl": "https://www.gnu.org/licenses/gpl-3.0.html",
+  "note": "Approximate world polity polygons compiled by the historical-basemaps project. They are world-scale and must not be treated as survey boundaries. Chronicle Atlas attributes the source and licenses these derived files under GPL-3.0.",
+  "toleranceDegrees": 0.14,
+  "minRingAreaDegrees": 0.012,
+  "eras": [
+    {
+      "id": "bc3000",
+      "year": -3000,
+      "label": "3000 BCE",
+      "file": "data/eras/era_bc3000.geojson",
+      "featureCount": 119,
+      "bytes": 127648,
+      "politySample": [
+        "Dakapeng culture",
+        "Austronesians",
+        "Unnamed polity",
+        "Aboriginal Tasmanians",
+        "Jōmon",
+        "Norte Chico",
+        "city-states",
+        "Ur"
+      ]
+    },
+    {
+      "id": "bc2000",
+      "year": -2000,
+      "label": "2000 BCE",
+      "file": "data/eras/era_bc2000.geojson",
+      "featureCount": 132,
+      "bytes": 139971,
+      "politySample": [
+        "Dakapeng culture",
+        "Austronesians",
+        "Unnamed polity",
+        "Jōmon",
+        "Norte Chico",
+        "city-states",
+        "Ur",
+        "Elam"
+      ]
+    },
+    {
+      "id": "bc1500",
+      "year": -1500,
+      "label": "1500 BCE",
+      "file": "data/eras/era_bc1500.geojson",
+      "featureCount": 146,
+      "bytes": 149286,
+      "politySample": [
+        "Unnamed polity",
+        "Tasmanian hunter-gatherers",
+        "Papuan neolithic farmers",
+        "Austronesians",
+        "Saba",
+        "Egypt",
+        "Elam",
+        "Zhoa"
+      ]
+    },
+    {
+      "id": "bc1000",
+      "year": -1000,
+      "label": "1000 BCE",
+      "file": "data/eras/era_bc1000.geojson",
+      "featureCount": 146,
+      "bytes": 149567,
+      "politySample": [
+        "Unnamed polity",
+        "Tasmanian hunter-gatherers",
+        "Papuan neolithic farmers",
+        "Austronesians",
+        "Saba",
+        "Egypt",
+        "Elam",
+        "Zhoa"
+      ]
+    },
+    {
+      "id": "bc700",
+      "year": -700,
+      "label": "700 BCE",
+      "file": "data/eras/era_bc700.geojson",
+      "featureCount": 157,
+      "bytes": 152970,
+      "politySample": [
+        "Unnamed polity",
+        "Tasmanian hunter-gatherers",
+        "Papuan neolithic farmers",
+        "Austronesians",
+        "Saba",
+        "Egypt",
+        "Elam",
+        "Zhoa"
+      ]
+    },
+    {
+      "id": "bc500",
+      "year": -500,
+      "label": "500 BCE",
+      "file": "data/eras/era_bc500.geojson",
+      "featureCount": 155,
+      "bytes": 155679,
+      "politySample": [
+        "Unnamed polity",
+        "Simhala",
+        "Paleo-Inuit",
+        "Saharan pastoral nomads",
+        "Carthaginian Empire",
+        "Greek city-states",
+        "Saba",
+        "Zhou states"
+      ]
+    },
+    {
+      "id": "bc323",
+      "year": -323,
+      "label": "323 BCE",
+      "file": "data/eras/era_bc323.geojson",
+      "featureCount": 125,
+      "bytes": 148439,
+      "politySample": [
+        "Unnamed polity",
+        "Simhala",
+        "Teotihuacan",
+        "Monte Albán",
+        "Maya chiefdoms and states",
+        "Meroe",
+        "Qataban",
+        "Hadramaut"
+      ]
+    },
+    {
+      "id": "bc200",
+      "year": -200,
+      "label": "200 BCE",
+      "file": "data/eras/era_bc200.geojson",
+      "featureCount": 153,
+      "bytes": 158663,
+      "politySample": [
+        "Unnamed polity",
+        "Papuan",
+        "Simhala",
+        "Teotihuacan",
+        "Monte Albán",
+        "Maya chiefdoms and states",
+        "Meroe",
+        "Kingdom of Syphax"
+      ]
+    },
+    {
+      "id": "bc1",
+      "year": -1,
+      "label": "1 BCE",
+      "file": "data/eras/era_bc1.geojson",
+      "featureCount": 203,
+      "bytes": 171486,
+      "politySample": [
+        "Unnamed polity",
+        "Meroe",
+        "Saka Kingdom",
+        "Satavahanihara",
+        "Hadramaut",
+        "Himyarite Kingdom",
+        "Armenia",
+        "Hindu kingdoms"
+      ]
+    },
+    {
+      "id": "100",
+      "year": 100,
+      "label": "100 CE",
+      "file": "data/eras/era_100.geojson",
+      "featureCount": 210,
+      "bytes": 174042,
+      "politySample": [
+        "Unnamed polity",
+        "Meroe",
+        "Saka Kingdom",
+        "Satavahanihara",
+        "Hadramaut",
+        "Himyarite Kingdom",
+        "Hindu kingdoms",
+        "Hainan"
+      ]
+    },
+    {
+      "id": "400",
+      "year": 400,
+      "label": "400 CE",
+      "file": "data/eras/era_400.geojson",
+      "featureCount": 208,
+      "bytes": 171553,
+      "politySample": [
+        "Unnamed polity",
+        "Meroe",
+        "Satavahanihara",
+        "Hadramaut",
+        "Himyarite Kingdom",
+        "Jin",
+        "Hainan",
+        "Simhala"
+      ]
+    },
+    {
+      "id": "500",
+      "year": 500,
+      "label": "500 CE",
+      "file": "data/eras/era_500.geojson",
+      "featureCount": 172,
+      "bytes": 165118,
+      "politySample": [
+        "Unnamed polity",
+        "Simhala",
+        "Teotihuacan",
+        "Monte Albán",
+        "Maya states",
+        "Dorset",
+        "Veracruz civilization",
+        "Paekche"
+      ]
+    },
+    {
+      "id": "600",
+      "year": 600,
+      "label": "600 CE",
+      "file": "data/eras/era_600.geojson",
+      "featureCount": 167,
+      "bytes": 164359,
+      "politySample": [
+        "Unnamed polity",
+        "Champa",
+        "Tiahuanaco Empire",
+        "Simhala",
+        "Teotihuacan",
+        "Monte Albán",
+        "Maya states",
+        "Moche"
+      ]
+    },
+    {
+      "id": "800",
+      "year": 800,
+      "label": "800 CE",
+      "file": "data/eras/era_800.geojson",
+      "featureCount": 204,
+      "bytes": 173885,
+      "politySample": [
+        "Cyprus",
+        "Unnamed polity",
+        "Ciboney",
+        "Hainan",
+        "Champa",
+        "Mon state",
+        "Pyu state",
+        "Makkura"
+      ]
+    },
+    {
+      "id": "1000",
+      "year": 1000,
+      "label": "1000 CE",
+      "file": "data/eras/era_1000.geojson",
+      "featureCount": 206,
+      "bytes": 182061,
+      "politySample": [
+        "Cyprus",
+        "Imperial Japan (Fujiwara)",
+        "Unnamed polity",
+        "Madagascar",
+        "Merina Kingdom",
+        "Ainu",
+        "Sardinia",
+        "Hainan"
+      ]
+    },
+    {
+      "id": "1100",
+      "year": 1100,
+      "label": "1100 CE",
+      "file": "data/eras/era_1100.geojson",
+      "featureCount": 213,
+      "bytes": 183985,
+      "politySample": [
+        "Cyprus",
+        "Imperial Japan (Fujiwara)",
+        "Unnamed polity",
+        "Madagascar",
+        "Norway",
+        "Merina Kingdom",
+        "Ainu",
+        "Sardinia"
+      ]
+    },
+    {
+      "id": "1200",
+      "year": 1200,
+      "label": "1200 CE",
+      "file": "data/eras/era_1200.geojson",
+      "featureCount": 215,
+      "bytes": 181221,
+      "politySample": [
+        "Cyprus",
+        "Imperial Japan (Fujiwara)",
+        "Unnamed polity",
+        "Madagascar",
+        "Norway",
+        "Merina Kingdom",
+        "Ainu",
+        "Sardinia"
+      ]
+    },
+    {
+      "id": "1279",
+      "year": 1279,
+      "label": "1279 CE",
+      "file": "data/eras/era_1279.geojson",
+      "featureCount": 189,
+      "bytes": 173530,
+      "politySample": [
+        "Thule",
+        "Unnamed polity",
+        "Beothuk",
+        "Polynesians",
+        "Cyprus",
+        "Ainus",
+        "Madagascar",
+        "Maori"
+      ]
+    },
+    {
+      "id": "1300",
+      "year": 1300,
+      "label": "1300 CE",
+      "file": "data/eras/era_1300.geojson",
+      "featureCount": 183,
+      "bytes": 170948,
+      "politySample": [
+        "Thule",
+        "Unnamed polity",
+        "Beothuk",
+        "Polynesians",
+        "Cyprus",
+        "Ainus",
+        "Madagascar",
+        "Maori"
+      ]
+    },
+    {
+      "id": "1400",
+      "year": 1400,
+      "label": "1400 CE",
+      "file": "data/eras/era_1400.geojson",
+      "featureCount": 183,
+      "bytes": 173373,
+      "politySample": [
+        "Thule",
+        "Unnamed polity",
+        "Beothuk",
+        "Polynesians",
+        "Cyprus",
+        "Ainus",
+        "Madagascar",
+        "Maori"
+      ]
+    },
+    {
+      "id": "1492",
+      "year": 1492,
+      "label": "1492 CE",
+      "file": "data/eras/era_1492.geojson",
+      "featureCount": 900,
+      "bytes": 461132,
+      "politySample": [
+        "Cyprus",
+        "Japan",
+        "Philippines",
+        "Madagascar",
+        "Maori",
+        "Denmark-Norway",
+        "England",
+        "Scotland"
+      ]
+    },
+    {
+      "id": "1500",
+      "year": 1500,
+      "label": "1500 CE",
+      "file": "data/eras/era_1500.geojson",
+      "featureCount": 214,
+      "bytes": 201009,
+      "politySample": [
+        "Cyprus",
+        "Japan",
+        "Taiwan",
+        "Unnamed polity",
+        "Philippines",
+        "Madagascar",
+        "Maori",
+        "Denmark-Norway"
+      ]
+    },
+    {
+      "id": "1530",
+      "year": 1530,
+      "label": "1530 CE",
+      "file": "data/eras/era_1530.geojson",
+      "featureCount": 459,
+      "bytes": 294607,
+      "politySample": [
+        "Atakapa",
+        "Cuba (Spain)",
+        "Hispaniola (Spain)",
+        "Unnamed polity",
+        "Madagascar",
+        "Maoris",
+        "Portugal",
+        "Malaysian Islamic states"
+      ]
+    },
+    {
+      "id": "1600",
+      "year": 1600,
+      "label": "1600 CE",
+      "file": "data/eras/era_1600.geojson",
+      "featureCount": 789,
+      "bytes": 419760,
+      "politySample": [
+        "Atakapa",
+        "Cuba (Spain)",
+        "Hispaniola (Spain)",
+        "Unnamed polity",
+        "Madagascar",
+        "Maoris",
+        "Spain",
+        "Portugal"
+      ]
+    },
+    {
+      "id": "1650",
+      "year": 1650,
+      "label": "1650 CE",
+      "file": "data/eras/era_1650.geojson",
+      "featureCount": 754,
+      "bytes": 414343,
+      "politySample": [
+        "Ottoman Empire",
+        "Tokugawa shogunate",
+        "Spanish Habsburg",
+        "Philippines",
+        "Madagascar",
+        "Maori",
+        "Unnamed polity",
+        "Portugal"
+      ]
+    },
+    {
+      "id": "1700",
+      "year": 1700,
+      "label": "1700 CE",
+      "file": "data/eras/era_1700.geojson",
+      "featureCount": 753,
+      "bytes": 411068,
+      "politySample": [
+        "Ottoman Empire",
+        "Tokugawa shogunate",
+        "Netherlands",
+        "Spanish Habsburg",
+        "Philippines",
+        "Madagascar",
+        "Maori",
+        "Unnamed polity"
+      ]
+    },
+    {
+      "id": "1715",
+      "year": 1715,
+      "label": "1715 CE",
+      "file": "data/eras/era_1715.geojson",
+      "featureCount": 736,
+      "bytes": 413350,
+      "politySample": [
+        "Luxembourg",
+        "Ottoman Empire",
+        "Unnamed polity",
+        "Spain",
+        "France",
+        "Philippines",
+        "Danemark",
+        "United Kingdom"
+      ]
+    },
+    {
+      "id": "1783",
+      "year": 1783,
+      "label": "1783 CE",
+      "file": "data/eras/era_1783.geojson",
+      "featureCount": 667,
+      "bytes": 390137,
+      "politySample": [
+        "Luxembourg",
+        "Ottoman Empire",
+        "Japan",
+        "UK",
+        "Philippines",
+        "Spain",
+        "Madagascar",
+        "Māori"
+      ]
+    },
+    {
+      "id": "1800",
+      "year": 1800,
+      "label": "1800 CE",
+      "file": "data/eras/era_1800.geojson",
+      "featureCount": 661,
+      "bytes": 385817,
+      "politySample": [
+        "Luxembourg",
+        "Ottoman Empire",
+        "UK",
+        "Philippines",
+        "Spain",
+        "Madagascar",
+        "Māori",
+        "Habsburg Austria"
+      ]
+    },
+    {
+      "id": "1815",
+      "year": 1815,
+      "label": "1815 CE",
+      "file": "data/eras/era_1815.geojson",
+      "featureCount": 401,
+      "bytes": 284698,
+      "politySample": [
+        "Luxembourg",
+        "Ottoman Empire",
+        "Bhutan",
+        "Spain",
+        "Haiti",
+        "United Kingdom",
+        "Philippines",
+        "Ceylon"
+      ]
+    },
+    {
+      "id": "1878",
+      "year": 1878,
+      "label": "1878 CE",
+      "file": "data/eras/era_1878.geojson",
+      "featureCount": 220,
+      "bytes": 227579,
+      "politySample": [
+        "Luxembourg",
+        "Imperial Japan",
+        "Bhutan",
+        "Spain",
+        "Haiti",
+        "Dominican Republic",
+        "Philippines",
+        "United Kingdom of Great Britain and Ireland"
+      ]
+    },
+    {
+      "id": "1880",
+      "year": 1880,
+      "label": "1880 CE",
+      "file": "data/eras/era_1880.geojson",
+      "featureCount": 220,
+      "bytes": 227167,
+      "politySample": [
+        "Luxembourg",
+        "Imperial Japan",
+        "Bhutan",
+        "Spain",
+        "Haiti",
+        "Dominican Republic",
+        "Philippines",
+        "United Kingdom of Great Britain and Ireland"
+      ]
+    },
+    {
+      "id": "1900",
+      "year": 1900,
+      "label": "1900 CE",
+      "file": "data/eras/era_1900.geojson",
+      "featureCount": 197,
+      "bytes": 219343,
+      "politySample": [
+        "Luxembourg",
+        "Imperial Japan",
+        "Bhutan",
+        "Spain",
+        "Haiti",
+        "Dominican Republic",
+        "Philippines",
+        "United Kingdom of Great Britain and Ireland"
+      ]
+    },
+    {
+      "id": "1914",
+      "year": 1914,
+      "label": "1914 CE",
+      "file": "data/eras/era_1914.geojson",
+      "featureCount": 169,
+      "bytes": 205678,
+      "politySample": [
+        "Luxembourg",
+        "Switzerland",
+        "United Kingdom of Great Britain and Ireland",
+        "Bhutan",
+        "Qatar",
+        "Cuba",
+        "United States",
+        "Haiti"
+      ]
+    },
+    {
+      "id": "1920",
+      "year": 1920,
+      "label": "1920 CE",
+      "file": "data/eras/era_1920.geojson",
+      "featureCount": 197,
+      "bytes": 235784,
+      "politySample": [
+        "Luxembourg",
+        "Switzerland",
+        "France",
+        "United Kingdom of Great Britain and Ireland",
+        "Bhutan",
+        "Cuba",
+        "Haiti",
+        "Dominican Republic"
+      ]
+    },
+    {
+      "id": "1938",
+      "year": 1938,
+      "label": "1938 CE",
+      "file": "data/eras/era_1938.geojson",
+      "featureCount": 213,
+      "bytes": 224947,
+      "politySample": [
+        "Luxembourg",
+        "Switzerland",
+        "Spain",
+        "United Kingdom",
+        "Bhutan",
+        "Qatar",
+        "Trucial Oman",
+        "Cuba"
+      ]
+    },
+    {
+      "id": "1945",
+      "year": 1945,
+      "label": "1945 CE",
+      "file": "data/eras/era_1945.geojson",
+      "featureCount": 212,
+      "bytes": 223386,
+      "politySample": [
+        "Luxembourg",
+        "Switzerland",
+        "Spain",
+        "USSR",
+        "United Kingdom",
+        "USA",
+        "Bhutan",
+        "Qatar"
+      ]
+    },
+    {
+      "id": "1960",
+      "year": 1960,
+      "label": "1960 CE",
+      "file": "data/eras/era_1960.geojson",
+      "featureCount": 186,
+      "bytes": 212076,
+      "politySample": [
+        "Luxembourg",
+        "Switzerland",
+        "Spain",
+        "Cyprus",
+        "Japan",
+        "Bhutan",
+        "Qatar",
+        "United Arab Emirates"
+      ]
+    },
+    {
+      "id": "1994",
+      "year": 1994,
+      "label": "1994 CE",
+      "file": "data/eras/era_1994.geojson",
+      "featureCount": 221,
+      "bytes": 232630,
+      "politySample": [
+        "Luxembourg",
+        "Cyprus",
+        "Japan",
+        "Bhutan",
+        "Western Sahara",
+        "Qatar",
+        "United Arab Emirates",
+        "Taiwan"
+      ]
+    }
+  ]
+}

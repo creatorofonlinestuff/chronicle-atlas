@@ -224,7 +224,7 @@ export function CaseStudyAnalysis(props: CaseStudyAnalysisProps) {
                     <b>{note.region}</b>
                     {note.caseStudyId && (
                       <button type="button" className="case-inline-link" onClick={() => props.onOpenStudy(note.caseStudyId!)}>
-                        <Link2 size={10} strokeWidth={1.8} aria-hidden /> Open linked case
+                        <Link2 size={10} strokeWidth={1.8} aria-hidden /> Fly to linked case
                       </button>
                     )}
                   </header>

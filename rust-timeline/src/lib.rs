@@ -103,6 +103,58 @@ pub fn effective_sample_size(weights: &[f64]) -> f64 {
     }
 }
 
+/// Indices of point events whose year lies in the inclusive range.
+/// The range is normalised, so `(1991, -2600)` is the same interval.
+pub fn events_in_range(events: &[f64], start: f64, end: f64) -> Vec<u32> {
+    let (lo, hi) = if start <= end { (start, end) } else { (end, start) };
+    events
+        .iter()
+        .enumerate()
+        .filter(|(_, year)| year.is_finite() && **year >= lo && **year <= hi)
+        .map(|(index, _)| index as u32)
+        .collect()
+}
+
+/// Indices of intervals (case-study spans) that contain a year.
+pub fn intervals_in_range(starts: &[f64], ends: &[f64], year: f64) -> Vec<u32> {
+    let mut out = Vec::new();
+    for index in 0..starts.len().min(ends.len()) {
+        let (a, b) = if starts[index] <= ends[index] {
+            (starts[index], ends[index])
+        } else {
+            (ends[index], starts[index])
+        };
+        if year.is_finite() && year >= a && year <= b {
+            out.push(index as u32);
+        }
+    }
+    out
+}
+
+/// Greedy lane assignment for timeline ticks. Positions must already be in
+/// placement order; the result is one lane index per input position.
+pub fn cluster_lanes(positions: &[f64], min_gap: f64, lane_count: usize) -> Vec<u32> {
+    let lanes = lane_count.max(1);
+    let gap = if min_gap.is_finite() && min_gap > 0.0 { min_gap } else { 0.0 };
+    let mut ends = vec![f64::NEG_INFINITY; lanes];
+    let mut out = Vec::with_capacity(positions.len());
+    for &position in positions {
+        if !position.is_finite() {
+            out.push(0);
+            continue;
+        }
+        let free = (0..lanes).find(|lane| position - ends[*lane] >= gap);
+        let lane = free.unwrap_or_else(|| {
+            (0..lanes)
+                .min_by(|a, b| ends[*a].partial_cmp(&ends[*b]).unwrap_or(std::cmp::Ordering::Equal))
+                .unwrap_or(0)
+        });
+        ends[lane] = position;
+        out.push(lane as u32);
+    }
+    out
+}
+
 /// Weighted Voronoi on a grid; returns the approximate area (km²) per site.
 /// Mirrors the TypeScript fallback in `src/sim/voronoi.ts`.
 pub fn voronoi_areas(sites: &[Site], bbox: (f64, f64, f64, f64), resolution: usize) -> Vec<f64> {
@@ -162,6 +214,21 @@ mod wasm_api {
     #[wasm_bindgen]
     pub fn hash_distance_wasm(a: &str, b: &str) -> u32 {
         crate::hash_distance(a, b)
+    }
+
+    #[wasm_bindgen]
+    pub fn events_in_range_wasm(events: &[f64], start: f64, end: f64) -> Vec<u32> {
+        crate::events_in_range(events, start, end)
+    }
+
+    #[wasm_bindgen]
+    pub fn intervals_in_range_wasm(starts: &[f64], ends: &[f64], year: f64) -> Vec<u32> {
+        crate::intervals_in_range(starts, ends, year)
+    }
+
+    #[wasm_bindgen]
+    pub fn cluster_lanes_wasm(positions: &[f64], min_gap: f64, lane_count: usize) -> Vec<u32> {
+        crate::cluster_lanes(positions, min_gap, lane_count)
     }
 }
 
@@ -252,6 +319,29 @@ mod tests {
         assert_eq!(shannon_entropy(&[1.0, 0.0, 0.0, 0.0]), 0.0);
         assert_eq!(shannon_entropy(&[]), 0.0);
         assert!(shannon_entropy(&[1.0, -1.0]).is_nan());
+    }
+
+    #[test]
+    fn interval_queries_are_inclusive_and_normalised() {
+        let events = vec![-2600.0, -480.0, 77.0, 1757.0, 1991.0];
+        assert_eq!(events_in_range(&events, -500.0, 100.0), vec![1, 2]);
+        assert_eq!(events_in_range(&events, 100.0, -500.0), vec![1, 2]);
+        assert_eq!(events_in_range(&events, 1757.0, 1757.0), vec![3]);
+        assert_eq!(events_in_range(&events, 0.0, f64::NAN), Vec::<u32>::new());
+        let starts = vec![1791.0, -2600.0, 1347.0];
+        let ends = vec![1804.0, -1900.0, 1353.0];
+        assert_eq!(intervals_in_range(&starts, &ends, 1800.0), vec![0]);
+        assert_eq!(intervals_in_range(&starts, &ends, -2000.0), vec![1]);
+        assert_eq!(intervals_in_range(&starts, &ends, 0.0), Vec::<u32>::new());
+    }
+
+    #[test]
+    fn lane_assignment_is_greedy_and_bounded() {
+        assert_eq!(cluster_lanes(&[0.0, 1.0, 2.0, 3.0, 4.0, 5.0], 2.4, 3), vec![0, 1, 2, 0, 1, 2]);
+        assert_eq!(cluster_lanes(&[0.0, 0.1, 0.2, 0.3], 2.4, 3), vec![0, 1, 2, 0]);
+        assert_eq!(cluster_lanes(&[], 2.4, 3), Vec::<u32>::new());
+        assert_eq!(cluster_lanes(&[f64::NAN, 4.0], 2.4, 2), vec![0, 0]);
+        assert_eq!(cluster_lanes(&[1.0, 2.0], 0.0, 0), vec![0, 0]);
     }
 
     #[test]

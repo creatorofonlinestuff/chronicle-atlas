@@ -211,6 +211,11 @@ select:focus-visible {
   background: var(--paper-deep);
 }
 
+.map-canvas-wrap {
+  position: absolute;
+  inset: 0;
+}
+
 .map-canvas {
   position: absolute;
   inset: 0;
@@ -218,6 +223,18 @@ select:focus-visible {
 
 .map-canvas .maplibregl-canvas {
   outline: none;
+}
+
+/* Static snapshot shown while a full sheet is open; the live canvas stays
+   mounted but is not composited every frame. */
+.map-freeze {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  pointer-events: none;
+  user-select: none;
 }
 
 .hub-marker {
@@ -3921,7 +3938,8 @@ select:focus-visible {
   inset: 0;
   z-index: 100;
   background: rgba(20, 16, 14, 0.44);
-  backdrop-filter: blur(2px);
+  /* A blur over a full-screen WebGL canvas is costly in software rendering;
+     the tinted scrim already separates the sheet from the map. */
   animation: fade-in 0.2s ease both;
 }
 
@@ -6568,16 +6586,42 @@ select:focus-visible {
   position: absolute;
   top: -2px;
   bottom: -2px;
+  left: 0;
   z-index: 1;
-  width: 1px;
-  background: var(--gold);
-  box-shadow: 0 0 0 1px rgba(180, 83, 9, 0.12);
+  width: 100%;
+  border-left: 1px solid var(--gold);
+  will-change: transform;
+  transform: translateZ(0);
+  backface-visibility: hidden;
+  /* The transform is updated at ~20 Hz but interpolated on the compositor,
+     so the cursor stays smooth at 60 FPS without main-thread repaints. */
+  transition: transform 220ms linear;
+  pointer-events: none;
 }
 
+/* The native thumb is an expensive repaint over a large sheet in software
+   rendering. The input stays interactive and keyboard-accessible but invisible;
+   the composited cursor line is the visible affordance. */
 .case-year-range {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 36px;
+  z-index: 4;
   width: 100%;
+  height: 33px;
   margin: 0;
-  accent-color: var(--burgundy);
+  opacity: 0;
+  cursor: ew-resize;
+}
+
+.case-timeline-track:focus-within {
+  outline: 2px solid var(--gold);
+  outline-offset: 2px;
+}
+
+.case-timeline-labels {
+  margin-top: 6px;
 }
 
 .case-timeline-labels {
@@ -7406,4 +7450,227 @@ select:focus-visible {
     max-height: none;
     overflow: visible;
   }
+}
+
+/* ---------- case comparison, Wasm chip and stress band ---------- */
+
+.case-toolbar-right {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.case-engine-chip.wasm {
+  border-color: rgba(74, 93, 35, 0.45);
+  color: var(--green);
+  background: rgba(74, 93, 35, 0.07);
+}
+
+.case-engine-chip.ts {
+  color: var(--muted);
+}
+
+.case-stress-band {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  margin-top: 2px;
+}
+
+.case-stress-label {
+  flex-shrink: 0;
+  font-family: var(--mono);
+  font-size: 7px;
+  letter-spacing: 0.06em;
+  color: var(--rust);
+}
+
+.case-stress-canvas {
+  display: block;
+  flex: 1;
+  width: 100%;
+  height: 8px;
+  background: var(--line-soft);
+}
+
+.case-stress-readout {
+  margin: 0;
+}
+
+.case-stress-readout code {
+  font-family: var(--mono);
+  font-size: 8px;
+  color: var(--burgundy);
+}
+
+/* comparison view */
+
+.case-comparison {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+
+.compare-selectors {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: flex-end;
+}
+
+.compare-selectors label {
+  display: grid;
+  flex: 1;
+  gap: 3px;
+  min-width: 180px;
+}
+
+.compare-selectors select {
+  width: 100%;
+  max-width: 100%;
+  padding: 6px 8px;
+  border: 1px solid var(--line);
+  background: var(--paper);
+  font-size: 10.5px;
+}
+
+.compare-arrows {
+  margin-bottom: 8px;
+  color: var(--muted);
+}
+
+.compare-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.compare-column {
+  display: grid;
+  gap: 6px;
+  align-content: start;
+  padding: 9px;
+  border: 1px solid var(--line);
+  background: rgba(255, 255, 255, 0.3);
+  min-width: 0;
+}
+
+.compare-column h3 {
+  margin: 0;
+  font-family: var(--serif);
+  font-size: 16px;
+  font-weight: 500;
+  line-height: 1.15;
+}
+
+.compare-themes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px;
+}
+
+.compare-place {
+  display: flex;
+  gap: 3px;
+  align-items: center;
+  margin: 0;
+  font-size: 9.5px;
+  line-height: 1.4;
+  color: var(--ink-soft);
+  overflow-wrap: anywhere;
+}
+
+.compare-facts {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  font-size: 10px;
+  line-height: 1.45;
+}
+
+.compare-facts dt {
+  margin-top: 3px;
+  font-family: var(--mono);
+  font-size: 8px;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.compare-facts dd {
+  margin: 0;
+}
+
+.compare-synthesis,
+.compare-historian {
+  display: grid;
+  gap: 6px;
+  padding-top: 9px;
+  border-top: 1px solid var(--line);
+}
+
+.compare-synthesis h3 {
+  margin: 0;
+  font-family: var(--serif);
+  font-size: 17px;
+  font-weight: 500;
+}
+
+.compare-synthesis h4 {
+  margin: 6px 0 0;
+  font-family: var(--mono);
+  font-size: 9px;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--burgundy);
+}
+
+.compare-synthesis p {
+  margin: 0;
+  font-size: 11px;
+  line-height: 1.55;
+}
+
+.compare-historian .primary-button {
+  display: inline-flex;
+  gap: 5px;
+  align-items: center;
+  width: fit-content;
+}
+
+@media (max-width: 1000px) {
+  .compare-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* Paint isolation for the parts that change on every scrub. */
+.case-timeline,
+.case-timeline-track {
+  contain: layout paint;
+}
+
+.case-stress-band {
+  contain: content;
+}
+
+.case-detail-pane {
+  contain: layout paint;
+}
+
+
+
+/* Large sheets over a WebGL map: avoid expensive blurred shadows and let the
+   browser skip off-screen dossier sections during a scrub. */
+.case-sheet {
+  box-shadow: none;
+  border-left: 1px solid var(--line);
+}
+
+.case-dossier,
+.case-historian,
+.case-comparison,
+.case-empty {
+  content-visibility: auto;
+  contain-intrinsic-size: 420px;
 }

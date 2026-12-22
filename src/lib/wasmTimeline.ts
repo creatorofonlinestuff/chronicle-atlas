@@ -1,0 +1,113 @@
+/**
+ * Thin adapter over the Rust/Wasm timeline kernel.
+ *
+ * Every call has a TypeScript fallback with identical semantics, so the atlas
+ * works when the Wasm artifact is absent, blocked or throws. The Rust source
+ * (rust-timeline/src/lib.rs) is the parity reference and has its own tests.
+ */
+export interface WasmTimelineModule {
+  default?: () => Promise<unknown>;
+  timeline_hash_wasm?: (input: string) => string;
+  branch_divergence_wasm?: (a: string, b: string) => number;
+  hash_distance_wasm?: (a: string, b: string) => number;
+  events_in_range_wasm?: (events: Float64Array, start: number, end: number) => Uint32Array;
+  intervals_in_range_wasm?: (starts: Float64Array, ends: Float64Array, year: number) => Uint32Array;
+  cluster_lanes_wasm?: (positions: Float64Array, minGap: number, laneCount: number) => Uint32Array;
+}
+
+export type TimelineEngine = 'wasm' | 'ts';
+
+function normalisedRange(start: number, end: number): [number, number] {
+  if (!Number.isFinite(start) || !Number.isFinite(end)) return [Number.NaN, Number.NaN];
+  return start <= end ? [start, end] : [end, start];
+}
+
+/** Indices of point events inside an inclusive, order-independent range. */
+export function eventsInRange(
+  events: number[],
+  start: number,
+  end: number,
+  wasm?: WasmTimelineModule | null,
+): number[] {
+  const [lo, hi] = normalisedRange(start, end);
+  if (Number.isNaN(lo)) return [];
+  if (wasm?.events_in_range_wasm) {
+    try {
+      return Array.from(wasm.events_in_range_wasm(Float64Array.from(events), lo, hi));
+    } catch {
+      // Fall through to TypeScript.
+    }
+  }
+  return events.flatMap((year, index) => (Number.isFinite(year) && year >= lo && year <= hi ? [index] : []));
+}
+
+/** Indices of intervals (start/end pairs) containing a year. */
+export function intervalsInRange(
+  starts: number[],
+  ends: number[],
+  year: number,
+  wasm?: WasmTimelineModule | null,
+): number[] {
+  const count = Math.min(starts.length, ends.length);
+  if (!Number.isFinite(year) || count === 0) return [];
+  if (wasm?.intervals_in_range_wasm) {
+    try {
+      return Array.from(
+        wasm.intervals_in_range_wasm(
+          Float64Array.from(starts.slice(0, count)),
+          Float64Array.from(ends.slice(0, count)),
+          year,
+        ),
+      );
+    } catch {
+      // Fall through to TypeScript.
+    }
+  }
+  const out: number[] = [];
+  for (let index = 0; index < count; index += 1) {
+    const a = Math.min(starts[index], ends[index]);
+    const b = Math.max(starts[index], ends[index]);
+    if (year >= a && year <= b) out.push(index);
+  }
+  return out;
+}
+
+/**
+ * Greedy lane assignment for timeline ticks. Positions must be in placement
+ * order. Mirrors `cluster_lanes` in rust-timeline/src/lib.rs.
+ */
+export function clusterLanes(
+  positions: number[],
+  minGap = 2.4,
+  laneCount = 3,
+  wasm?: WasmTimelineModule | null,
+): number[] {
+  const lanes = Math.max(1, Math.round(laneCount));
+  const gap = Number.isFinite(minGap) && minGap > 0 ? minGap : 0;
+  if (wasm?.cluster_lanes_wasm) {
+    try {
+      return Array.from(wasm.cluster_lanes_wasm(Float64Array.from(positions), gap, lanes));
+    } catch {
+      // Fall through to TypeScript.
+    }
+  }
+  const ends = Array.from({ length: lanes }, () => Number.NEGATIVE_INFINITY);
+  const out: number[] = [];
+  for (const position of positions) {
+    if (!Number.isFinite(position)) {
+      out.push(0);
+      continue;
+    }
+    let lane = ends.findIndex((end) => position - end >= gap);
+    if (lane < 0) {
+      lane = ends.reduce((best, end, index) => (end < ends[best] ? index : best), 0);
+    }
+    ends[lane] = position;
+    out.push(lane);
+  }
+  return out;
+}
+
+export function engineFor(wasm?: WasmTimelineModule | null): TimelineEngine {
+  return wasm?.cluster_lanes_wasm && wasm?.events_in_range_wasm ? 'wasm' : 'ts';
+}
