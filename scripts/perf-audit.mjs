@@ -21,7 +21,9 @@ const THRESHOLD_FPS = 55;
 
 const browser = await chromium.launch({
   headless: true,
-  args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'],
+  // expose-gc lets the memory probe force a collection instead of reporting
+  // uncollected garbage as a leak.
+  args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--js-flags=--expose-gc'],
 });
 const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
 const consoleErrors = [];
@@ -42,6 +44,12 @@ const result = await page.evaluate(async () => {
   if (!setter) throw new Error('native input setter missing');
   const min = Number(input.min);
   const max = Number(input.max);
+  const heap = () => {
+    globalThis.gc?.();
+    const memory = performance.memory;
+    return typeof memory?.usedJSHeapSize === 'number' ? memory.usedJSHeapSize : null;
+  };
+  const heapBefore = heap();
   // Warm up React, the Wasm bridge and the compositor before sampling.
   for (let index = 0; index < 10; index += 1) {
     setter.call(input, String(Math.round(min + ((max - min) * index) / 10)));
@@ -69,6 +77,7 @@ const result = await page.evaluate(async () => {
     values.push(year);
   }
   running = false;
+  const heapAfter = heap();
   const clean = frames.filter((value) => Number.isFinite(value) && value > 0).sort((a, b) => a - b);
   const at = (fraction) => clean[Math.min(clean.length - 1, Math.round((clean.length - 1) * fraction))] ?? 0;
   const scrubSorted = [...scrub].sort((a, b) => a - b);
@@ -88,6 +97,12 @@ const result = await page.evaluate(async () => {
     distinctYears: new Set(values).size,
     timelineEngine: document.querySelector('.case-engine-chip')?.textContent?.trim() ?? 'unknown',
     stressBand: document.querySelector('.case-stress-label')?.textContent?.trim() ?? 'absent',
+    heapBeforeMB: heapBefore === null ? null : Math.round((heapBefore / 1048576) * 10) / 10,
+    heapAfterMB: heapAfter === null ? null : Math.round((heapAfter / 1048576) * 10) / 10,
+    heapDeltaMB:
+      heapBefore === null || heapAfter === null
+        ? null
+        : Math.round(((heapAfter - heapBefore) / 1048576) * 10) / 10,
   };
 });
 
@@ -102,12 +117,17 @@ try {
 }
 await browser.close();
 
-const pass = result.medianFrameMs > 0 && result.medianFrameMs <= THRESHOLD_MS && result.fps >= THRESHOLD_FPS;
+const memoryPass = result.heapDeltaMB === null || result.heapDeltaMB <= 24;
+const pass =
+  result.medianFrameMs > 0 &&
+  result.medianFrameMs <= THRESHOLD_MS &&
+  result.fps >= THRESHOLD_FPS &&
+  memoryPass;
 const report = {
   generatedAt: new Date().toISOString(),
   url: URL,
   viewport: '1440x900',
-  threshold: { medianFrameMs: THRESHOLD_MS, fps: THRESHOLD_FPS },
+  threshold: { medianFrameMs: THRESHOLD_MS, fps: THRESHOLD_FPS, heapDeltaMB: 24 },
   pass,
   consoleErrors,
   result,

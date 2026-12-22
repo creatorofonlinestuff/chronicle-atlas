@@ -133,8 +133,9 @@ list of title/year stubs.
   events into the clustered map source and the timeline's canvas stress band.
   `npm run audit:perf` drives Chromium through 80 timeline scrubs and writes
   `docs/performance-audit.json`. Current measured result: **16.7 ms median frame
-  time (59.9 FPS)**, p95 66.7 ms (occasional debounced commits), the Rust/Wasm
-  engine active and the 500-event stress band loaded.
+  time (59.9 FPS)**, p95 83.3 ms (occasional commits/GC), **0.0 MB heap delta**
+  after forced GC across 80 scrubs, the Rust/Wasm engine active and the 500-event
+  stress band loaded.
 
 `src/data/caseStudies.test.ts`, `src/lib/historicalKnowledge.test.ts`,
 `src/lib/historicalBoundaries.test.ts`, `src/lib/eraBoundaries.test.ts`,

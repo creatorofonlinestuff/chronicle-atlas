@@ -179,7 +179,7 @@ Audited with the Playwright MCP browser and the local `scripts/perf-audit.mjs` h
 - `case-partition-mobile-final.png` - 390x844 analysis with zero horizontal overflow (`documentElement.scrollWidth === 390`).
 - `perf-stress-500.png` - the `?stress=500` capture from the performance harness.
 
-Performance: `?stress=500` seeds 500 deterministic synthetic events alongside the 30 flagship studies. The harness warms up, then performs 80 timeline scrubs and records `requestAnimationFrame` pacing. Latest passing run (`docs/performance-audit.json`): **16.7 ms median frame time, 59.9 FPS**, 20/80 long frames, p95 66.7 ms (varies with GC and debounced commits). The Rust/Wasm engine was reported by the timeline chip, and the 500-event stress band was loaded.
+Performance: `?stress=500` seeds 500 deterministic synthetic events alongside the 30 flagship studies. The harness warms up, then performs 80 timeline scrubs and records `requestAnimationFrame` pacing. Latest passing run (`docs/performance-audit.json`): **16.7 ms median frame time, 59.9 FPS**, 9/80 long frames, p95 83.3 ms, and a 0.0 MB heap delta after forced GC (varies with GC and debounced commits). The Rust/Wasm engine was reported by the timeline chip, and the 500-event stress band was loaded.
 
 Optimisations made after the first failing runs (2-20 FPS):
 
