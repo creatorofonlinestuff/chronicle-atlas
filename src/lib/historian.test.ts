@@ -112,6 +112,17 @@ describe('optional oracle', () => {
     expect(answer.citations).toEqual(['indus-urbanism']);
   });
 
+  it('surfaces the server note when the oracle has no grounded answer', async () => {
+    const fetchMock = vi.fn(async () => ({
+      ok: true,
+      json: async () => ({ source: 'archive', answer: null, note: 'openrouter returned no response' }),
+    }));
+    vi.stubGlobal('fetch', fetchMock);
+    const answer = await askHistorian(indus, 'Why did the cities decline?', CASE_STUDIES, { online: true });
+    expect(answer.mode).toBe('offline');
+    expect(answer.rejected).toBe('openrouter returned no response');
+  });
+
   it('falls back when the oracle invents a year', async () => {
     const fetchMock = vi.fn(async () => ({
       ok: true,

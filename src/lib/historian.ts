@@ -259,7 +259,10 @@ export async function askHistorian(
     55000,
   );
   const answer = typeof response?.answer === 'string' ? response.answer.trim().slice(0, 2200) : '';
-  if (!answer) return offline;
+  if (!answer) {
+    const note = typeof response?.note === 'string' ? response.note.trim().slice(0, 300) : '';
+    return note ? { ...offline, rejected: note } : offline;
+  }
   const check = validateGroundedAnswer(answer, context, new Set(related.map((entry) => entry.id)));
   if (!check.ok) {
     return {

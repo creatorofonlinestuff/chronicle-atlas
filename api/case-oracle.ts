@@ -225,7 +225,10 @@ export default async function handler(req: ApiRequest, res: ApiResponse): Promis
         break;
       }
       const raw = await provider.call(prompt + correction);
-      if (!raw) break;
+      if (!raw) {
+        lastReason = `${provider.name} returned no response`;
+        break;
+      }
       const inspection = inspectAnswer(extractJson(raw), context, allowed);
       if (inspection.answer) {
         res.status(200).json({ source: 'oracle', provider: provider.name, answer: inspection.answer });
