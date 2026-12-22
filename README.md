@@ -161,7 +161,10 @@ list of title/year stubs.
 `src/lib/historian.test.ts` cover the corpus, BCE/CE parsing, coordinate guards,
 GeoJSON validation, bundled-era selection and caching, zero-copy Wasm/TypeScript
 parity, great-circle arcs, comparison synthesis, causal DAG validation, toponym
-merging, frame statistics and citation grounding.
+merging, frame statistics and citation grounding. A shared JSON fixture
+(`tests/fixtures/timeline_kernel.json`) is consumed by the Rust, TypeScript,
+Python and Go suites, asserting identical interval queries, lane packing, the
+π ratio and point-in-polygon results in all four runtimes.
 
 ---
 
@@ -238,10 +241,10 @@ Never commit real values. Add them to Vercel with `vercel env add GEMINI_API_KEY
 ## Testing
 
 ```bash
-npm test                                          # Vitest: UI + engines + models + case studies (602)
-python -m pytest tests/python -q                   # Python engines (83)
-go test ./...                                     # Go engines (40) - needs Go 1.22+
-cargo test --manifest-path rust-timeline/Cargo.toml # Rust crate (16) - needs Rust
+npm test                                          # Vitest: UI + engines + models + case studies (606)
+python -m pytest tests/python -q                   # Python engines (84)
+go test ./...                                     # Go engines (41) - needs Go 1.22+
+cargo test --manifest-path rust-timeline/Cargo.toml # Rust crate (17) - needs Rust
 ```
 
 The thirty-study suite adds BCE/CE parsing, all-corpus schema validation, coordinate and

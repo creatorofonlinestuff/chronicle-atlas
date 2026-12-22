@@ -1,0 +1,29 @@
+{
+  "events": [-2600, -480, 77, 1757, 1991],
+  "range": [-500, 100],
+  "expected_event_indices": [1, 2],
+  "intervals": {
+    "starts": [1791, -2600, 1347],
+    "ends": [1804, -1900, 1353],
+    "year": 1800,
+    "expected": [0]
+  },
+  "lanes": {
+    "positions": [0, 1, 2, 3, 4, 5],
+    "min_gap": 2.4,
+    "lane_count": 3,
+    "expected": [0, 1, 2, 0, 1, 2]
+  },
+  "pi": {
+    "diameter": 20000,
+    "circumference": 62832,
+    "expected_ratio": 3.1416
+  },
+  "point_in_polygon": {
+    "point": [5, 5],
+    "ring": [[0, 0], [10, 0], [10, 10], [0, 10], [0, 0]],
+    "outside": [15, 5],
+    "expected_inside": true,
+    "expected_outside": false
+  }
+}

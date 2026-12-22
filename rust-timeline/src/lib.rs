@@ -679,6 +679,62 @@ mod tests {
     }
 
     #[test]
+    fn shared_cross_language_fixture() {
+        fn in_ring(point: (f64, f64), ring: &[(f64, f64)]) -> bool {
+            let mut inside = false;
+            let mut j = ring.len() - 1;
+            for i in 0..ring.len() {
+                let (xi, yi) = ring[i];
+                let (xj, yj) = ring[j];
+                if (yi > point.1) != (yj > point.1)
+                    && point.0 < (xj - xi) * (point.1 - yi) / (yj - yi) + xi
+                {
+                    inside = !inside;
+                }
+                j = i;
+            }
+            inside
+        }
+        let raw = include_str!("../../tests/fixtures/timeline_kernel.json");
+        let value: serde_json::Value = serde_json::from_str(raw).expect("valid fixture json");
+        let numbers = |key: &str| -> Vec<f64> {
+            value[key].as_array().expect(key).iter().map(|v| v.as_f64().expect(key)).collect()
+        };
+        let expected = |key: &str| -> Vec<u32> {
+            value[key].as_array().expect(key).iter().map(|v| v.as_u64().expect(key) as u32).collect()
+        };
+        let range = numbers("range");
+        assert_eq!(events_in_range(&numbers("events"), range[0], range[1]), expected("expected_event_indices"));
+        let intervals = &value["intervals"];
+        let starts: Vec<f64> = intervals["starts"].as_array().unwrap().iter().map(|v| v.as_f64().unwrap()).collect();
+        let ends: Vec<f64> = intervals["ends"].as_array().unwrap().iter().map(|v| v.as_f64().unwrap()).collect();
+        let year = intervals["year"].as_f64().unwrap();
+        let expected_intervals: Vec<u32> = intervals["expected"].as_array().unwrap().iter().map(|v| v.as_u64().unwrap() as u32).collect();
+        assert_eq!(intervals_in_range(&starts, &ends, year), expected_intervals);
+        let lanes = &value["lanes"];
+        let positions: Vec<f64> = lanes["positions"].as_array().unwrap().iter().map(|v| v.as_f64().unwrap()).collect();
+        let lane_expected: Vec<u32> = lanes["expected"].as_array().unwrap().iter().map(|v| v.as_u64().unwrap() as u32).collect();
+        assert_eq!(
+            cluster_lanes(&positions, lanes["min_gap"].as_f64().unwrap(), lanes["lane_count"].as_u64().unwrap() as usize),
+            lane_expected
+        );
+        let pi = &value["pi"];
+        let ratio = pi["circumference"].as_f64().unwrap() / pi["diameter"].as_f64().unwrap();
+        assert!((ratio - pi["expected_ratio"].as_f64().unwrap()).abs() < 1e-12);
+        let polygon = &value["point_in_polygon"];
+        let ring: Vec<(f64, f64)> = polygon["ring"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|p| (p[0].as_f64().unwrap(), p[1].as_f64().unwrap()))
+            .collect();
+        let point = (polygon["point"][0].as_f64().unwrap(), polygon["point"][1].as_f64().unwrap());
+        let outside = (polygon["outside"][0].as_f64().unwrap(), polygon["outside"][1].as_f64().unwrap());
+        assert_eq!(in_ring(point, &ring), polygon["expected_inside"].as_bool().unwrap());
+        assert_eq!(in_ring(outside, &ring), polygon["expected_outside"].as_bool().unwrap());
+    }
+
+    #[test]
     fn interval_queries_are_inclusive_and_normalised() {
         let events = vec![-2600.0, -480.0, 77.0, 1757.0, 1991.0];
         assert_eq!(events_in_range(&events, -500.0, 100.0), vec![1, 2]);
