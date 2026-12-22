@@ -55,7 +55,9 @@ export const ARCHIVAL_STYLE: StyleSpecification = {
       type: 'line',
       source: 'openmaptiles',
       'source-layer': 'boundary',
-      filter: ['<=', ['get', 'admin_level'], 4],
+      // Some boundary features have a null admin_level; guard before comparing
+      // so MapLibre does not emit a type warning.
+      filter: ['all', ['has', 'admin_level'], ['<=', ['get', 'admin_level'], 4]],
       paint: {
         'line-color': '#8C7A63',
         'line-width': ['interpolate', ['linear'], ['zoom'], 3, 0.6, 7, 1.2],
