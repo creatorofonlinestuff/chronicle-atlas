@@ -1,8 +1,8 @@
 import type { LucideIcon } from 'lucide-react';
-import { Hourglass, Library, ScrollText, Share2, Sigma, Swords, Volume2, VolumeX, Zap } from 'lucide-react';
+import { BookOpen, Hourglass, Library, ScrollText, Share2, Sigma, Swords, Volume2, VolumeX, Zap } from 'lucide-react';
 import { Tooltip, TooltipProvider } from './ui/tooltip';
 
-export type RailId = 'era' | 'models' | 'shocks' | 'war' | 'sources';
+export type RailId = 'era' | 'cases' | 'models' | 'shocks' | 'war' | 'sources';
 
 interface RailItem {
   id: RailId;
@@ -21,11 +21,13 @@ interface ArchivalRailProps {
   onSound: () => void;
   modelCount: number;
   shockCount: number;
+  caseCount: number;
 }
 
 export function ArchivalRail(props: ArchivalRailProps) {
   const items: RailItem[] = [
     { id: 'era', label: 'Era & Timeline', short: 'Era', icon: Hourglass },
+    { id: 'cases', label: 'Thirty Case Studies', short: 'Cases', icon: BookOpen, badge: String(props.caseCount) },
     { id: 'models', label: '34-Model Lens', short: 'Models', icon: Sigma, badge: String(props.modelCount) },
     { id: 'shocks', label: 'Shock Injector', short: 'Shocks', icon: Zap, badge: props.shockCount > 0 ? String(props.shockCount) : undefined },
     { id: 'war', label: 'War Room & Oracle', short: 'War Room', icon: Swords },

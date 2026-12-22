@@ -3,6 +3,7 @@ import { Columns2, Eye, Layers, Radar, ScrollText, Truck, Waypoints, Zap, Ghost 
 import { BranchTreePanel, type CompareStat } from './components/BranchTreePanel';
 import { ArchiveSheet, type ArchiveTab } from './components/ArchiveSheet';
 import { ArchivalRail, type RailId } from './components/ArchivalRail';
+import { CaseStudiesSheet, type BoundaryStatus } from './components/CaseStudiesSheet';
 import { DecisionPanel } from './components/DecisionPanel';
 import { DispatchModal } from './components/DispatchModal';
 import { DossierDrawer } from './components/DossierDrawer';
@@ -20,6 +21,13 @@ import { SplitComparator } from './components/SplitComparator';
 import { WarRoomSheet } from './components/WarRoomSheet';
 import type { EngineStatus } from './components/WarRoom';
 import { Popover, PopoverContent, PopoverTrigger } from './components/ui/popover';
+import {
+  nearestStudy,
+  studiesForTheme,
+  type CaseStudy,
+  type CaseStudyTheme,
+} from './data/caseStudies';
+import { CASE_STUDIES, CASE_STUDY_BY_ID } from './data/caseStudiesData';
 import { SCENARIOS, SCENARIO_BY_ID } from './data/scenarios';
 import type {
   Corridor,
@@ -34,6 +42,8 @@ import type {
 } from './data/types';
 import { callJson } from './lib/api';
 import { playChime } from './lib/audio';
+import { fetchHistoricalBoundaries, type BoundaryResult } from './lib/historicalBoundaries';
+import { enrichCaseStudy, type KnowledgeDossier } from './lib/historicalKnowledge';
 import { choicesFromShare, encodeState, parseHash, shareUrl } from './lib/encode';
 import { haversineKm } from './lib/geo';
 import { buildBroadsheet } from './lib/broadsheet';
@@ -159,7 +169,17 @@ export default function App() {
   const [playing, setPlaying] = useState(false);
   const [speed, setSpeed] = useState(1);
   const [openDecision, setOpenDecision] = useState<Decision | null>(null);
-  const [panel, setPanel] = useState<'scenarios' | 'branches' | 'warroom' | 'models' | 'archive' | 'strategy' | 'era' | 'shocks' | 'builder' | null>(null);
+  const [panel, setPanel] = useState<
+    'scenarios' | 'branches' | 'warroom' | 'models' | 'archive' | 'strategy' | 'era' | 'shocks' | 'builder' | 'cases' | null
+  >(null);
+  const [caseYear, setCaseYear] = useState(1453);
+  const [caseTheme, setCaseTheme] = useState<CaseStudyTheme | 'all'>('all');
+  const [selectedCaseId, setSelectedCaseId] = useState<string | null>(null);
+  const [historicalBorders, setHistoricalBorders] = useState(false);
+  const [boundaryResult, setBoundaryResult] = useState<BoundaryResult | null>(null);
+  const [boundaryLoading, setBoundaryLoading] = useState(false);
+  const [caseDossier, setCaseDossier] = useState<KnowledgeDossier | null>(null);
+  const [caseDossierLoading, setCaseDossierLoading] = useState(false);
   const [archiveTab, setArchiveTab] = useState<ArchiveTab>('sources');
   const [customScenarios, setCustomScenarios] = useState<Scenario[]>(boot.customScenarios);
   const [notes, setNotes] = useState<ChronicleNote[]>(() => noteStore.load() ?? []);
@@ -272,6 +292,85 @@ export default function App() {
     [fog],
   );
   const fogReadout = useMemo(() => particleReadout(fog), [fog]);
+
+  const casePins = useMemo(
+    () =>
+      studiesForTheme(CASE_STUDIES, caseTheme).map((study) => ({
+        id: study.id,
+        title: study.title,
+        year: study.span.anchor,
+        lon: study.coord.lon,
+        lat: study.coord.lat,
+        theme: study.themes[0],
+      })),
+    [caseTheme],
+  );
+  const boundaryYear = selectedCaseId
+    ? CASE_STUDY_BY_ID[selectedCaseId]?.span.anchor ?? caseYear
+    : Math.round(caseYear / 25) * 25;
+  const boundaryStatus: BoundaryStatus = {
+    enabled: historicalBorders,
+    loading: boundaryLoading,
+    note:
+      boundaryResult?.note ??
+      'Scrub or select a case; dated OpenHistoricalMap outlines will load for that viewport.',
+  };
+
+  useEffect(() => {
+    if (!historicalBorders) {
+      setBoundaryResult(null);
+      setBoundaryLoading(false);
+      return;
+    }
+    const study = selectedCaseId ? CASE_STUDY_BY_ID[selectedCaseId] : nearestStudy(CASE_STUDIES, boundaryYear);
+    if (!study) return;
+    let alive = true;
+    setBoundaryLoading(true);
+    const timer = window.setTimeout(() => {
+      const bbox: [number, number, number, number] = [
+        Math.max(-180, study.coord.lon - 6),
+        Math.max(-85, study.coord.lat - 5),
+        Math.min(180, study.coord.lon + 6),
+        Math.min(85, study.coord.lat + 5),
+      ];
+      void fetchHistoricalBoundaries({ bbox, year: boundaryYear }).then((result) => {
+        if (!alive) return;
+        setBoundaryResult(result);
+        setBoundaryLoading(false);
+      });
+    }, 300);
+    return () => {
+      alive = false;
+      window.clearTimeout(timer);
+    };
+  }, [historicalBorders, boundaryYear, selectedCaseId]);
+
+  useEffect(() => {
+    setCaseDossier(null);
+  }, [selectedCaseId]);
+
+  const fetchCaseDossier = useCallback(async () => {
+    const study = selectedCaseId ? CASE_STUDY_BY_ID[selectedCaseId] : null;
+    if (!study) return;
+    setCaseDossierLoading(true);
+    const dossier = await enrichCaseStudy(study, { force: true });
+    setCaseDossier(dossier);
+    setCaseDossierLoading(false);
+  }, [selectedCaseId]);
+
+  const openCaseStudy = useCallback((id: string) => {
+    const study = CASE_STUDY_BY_ID[id];
+    if (!study) return;
+    setSelectedCaseId(id);
+    setCaseYear(study.span.anchor);
+    setPanel('cases');
+  }, []);
+
+  const flyToCase = useCallback((study: CaseStudy) => {
+    setSelectedCaseId(study.id);
+    setCaseYear(study.span.anchor);
+    setFlyTarget({ lon: study.coord.lon, lat: study.coord.lat, zoom: 4.8, key: Date.now() });
+  }, []);
 
   const runRecon = useCallback(
     (action: ReconActionId) => {
@@ -551,6 +650,8 @@ export default function App() {
         setYear(year - 10);
       } else if (e.key.toLowerCase() === 'b') {
         setPanel((p) => (p === 'branches' ? null : 'branches'));
+      } else if (e.key.toLowerCase() === 'c') {
+        setPanel((p) => (p === 'cases' ? null : 'cases'));
       } else if (e.key.toLowerCase() === 'g') {
         setGhost((g) => !g);
       } else if (e.key === 'Escape') {
@@ -567,6 +668,10 @@ export default function App() {
   }, [year, setYear]);
 
   useEffect(() => {
+    // The Wasm artifact is optional and not committed. Opt in only after
+    // `rust-timeline/pkg/` has been copied to `public/wasm/`, otherwise the
+    // browser logs a 404 for a file that is intentionally absent.
+    if (import.meta.env.VITE_WASM_TIMELINE !== '1') return;
     let alive = true;
     (async () => {
       try {
@@ -1110,6 +1215,10 @@ export default function App() {
           onMapClick={onMapClick}
           onCorridorClick={openShockCorridor}
           onShockHub={openShockHub}
+          caseStudies={casePins}
+          onCaseStudyClick={openCaseStudy}
+          historicalBoundaries={boundaryResult?.collection ?? null}
+          hideModernBoundaries={historicalBorders}
           onMapReady={(handle) => {
             mapHandle.current = handle;
           }}
@@ -1244,18 +1353,21 @@ export default function App() {
           active={
             panel === 'era'
               ? 'era'
-              : panel === 'models'
-                ? 'models'
-                : panel === 'shocks'
-                  ? 'shocks'
-                  : panel === 'warroom'
-                    ? 'war'
-                    : panel === 'archive'
-                      ? 'sources'
-                      : null
+              : panel === 'cases'
+                ? 'cases'
+                : panel === 'models'
+                  ? 'models'
+                  : panel === 'shocks'
+                    ? 'shocks'
+                    : panel === 'warroom'
+                      ? 'war'
+                      : panel === 'archive'
+                        ? 'sources'
+                        : null
           }
           onOpen={(id: RailId) => {
             if (id === 'era') setPanel('era');
+            else if (id === 'cases') setPanel('cases');
             else if (id === 'models') setPanel('models');
             else if (id === 'shocks') setPanel('shocks');
             else if (id === 'war') setPanel('warroom');
@@ -1271,6 +1383,7 @@ export default function App() {
           }}
           modelCount={ALL_MODELS.length}
           shockCount={shocks.length}
+          caseCount={CASE_STUDIES.length}
         />
 
         <p className="attribution">
@@ -1365,6 +1478,33 @@ export default function App() {
               setPanel(null);
               openDispatch();
             }}
+            onClose={() => setPanel(null)}
+          />
+        )}
+
+        {panel === 'cases' && (
+          <CaseStudiesSheet
+            open
+            studies={CASE_STUDIES}
+            year={caseYear}
+            theme={caseTheme}
+            selectedId={selectedCaseId}
+            boundaryStatus={boundaryStatus}
+            dossier={caseDossier}
+            dossierLoading={caseDossierLoading}
+            online={import.meta.env.VITE_ORACLE_ENABLED === '1'}
+            onYear={setCaseYear}
+            onTheme={setCaseTheme}
+            onSelect={(id) => {
+              setSelectedCaseId(id);
+              const study = id ? CASE_STUDY_BY_ID[id] : null;
+              if (study) setCaseYear(study.span.anchor);
+            }}
+            onFetchDossier={() => {
+              void fetchCaseDossier();
+            }}
+            onFly={flyToCase}
+            onToggleBoundaries={() => setHistoricalBorders((value) => !value)}
             onClose={() => setPanel(null)}
           />
         )}

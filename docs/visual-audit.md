@@ -149,3 +149,22 @@ Captured with `scripts/visual-audit.mjs` (Playwright, Chromium) against the prod
 - The Layers popover pass now toggles the new **Fog** heatmap layer off and on alongside Recon.
 - The Grand Strategy Logistics pass waits for the **SIR fog posterior** readout after a recon action and exercises the **Interdiction desk** (budget slider, residual throughput, raided corridor badges, follower-solve count).
 - The Commander pass runs **IS-MCTS** after the QRE commander and waits for the information-set report (recommended treaty action, visit badges, hidden-world count and KS utility).
+
+## 2026-12-22 - Thirty-case-study atlas audit (Playwright MCP)
+
+Audited with the Playwright MCP browser against the production preview at `1440x900` and `390x844`. The final pass had **zero console errors and zero page errors**. Captures are append-only in `docs/assets/`:
+
+- `case-studies-desktop.png` / `case-studies-mobile.png` - the Comparative Atlas sheet: theme chips, 2600 BCE-1991 CE scrubber with three tick lanes, era bookmarks and the chronological register. No horizontal overflow (`documentElement.scrollWidth === viewport width` at both sizes).
+- `case-study-muziris-desktop.png`, `case-study-historiography-desktop.png`, `case-study-meanwhile-desktop.png` - the four-tab analysis pane, evidence card and simultaneous-world notes.
+- `case-study-live-dossier-desktop.png` - live Wikipedia + Wikidata enrichment with a Commons image fallback card (no broken image).
+- `case-study-historian-desktop.png` - the deterministic grounded historian answer after the oracle route was disabled.
+- `case-study-partition-mobile.png` - mobile analysis after the scroll fix below.
+- `atlas-mobile-map.png`, `case-markers-map-desktop.png`, `case-markers-cluster-zoom.png` - the clustered case pins on the map and the cluster expansion.
+
+Flaws caught in the captures and fixed:
+
+1. **Wasm 404 console error.** The optional `wasm/chronicle_atlas.js` import ran even when the artifact was absent. It is now gated behind `VITE_WASM_TIMELINE=1`, documented in `.env.example`.
+2. **Oracle 404 console error in static preview.** Asking the historian tried `/api/case-oracle` where no serverless runtime exists. The oracle is now gated behind `VITE_ORACLE_ENABLED=1`; the deterministic answer remains the default and the console stays clean.
+3. **Mobile analysis opened mid-scroll.** Selecting a case on 390x844 left the sheet scrolled past the title and back button. The sheet now scrolls to the top on narrow viewports only; desktop keeps its register position.
+
+The map clustering, cluster expansion and point-to-sheet opening were exercised in the same pass. The OHM boundary toggle was exercised; for the 1757 Palashi viewport it returned no dated outlines and correctly reported that the overlay stays empty rather than showing modern borders.

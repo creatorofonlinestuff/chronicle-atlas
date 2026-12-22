@@ -9,6 +9,7 @@ import type { EntropyCell } from '../sim/particleFilter';
 import type { IsochroneBand } from '../sim/replay';
 import { type ConfidenceEllipse } from '../sim/reconKalman';
 import type { SupplyFlow } from '../sim/supplyTransport';
+import type { BoundaryCollection } from '../lib/historicalBoundaries';
 import { bboxForHubs, voronoiGeoJSON, weightedVoronoi } from '../sim/voronoi';
 import {
   entropyHeatmapFeatures,
@@ -35,6 +36,15 @@ export interface MapOverlays {
   fog?: boolean;
 }
 
+export interface CaseStudyPin {
+  id: string;
+  title: string;
+  year: number;
+  lon: number;
+  lat: number;
+  theme: string;
+}
+
 interface MapWorkspaceProps {
   scenario: Scenario;
   sim: SimState;
@@ -57,6 +67,12 @@ interface MapWorkspaceProps {
   depots?: { hubId: string; rations: number }[];
   shockMode?: boolean;
   sandboxMode?: SandboxMode;
+  /** Thirty global case studies, rendered as a clustered GeoJSON source. */
+  caseStudies?: CaseStudyPin[];
+  /** Dated OpenHistoricalMap outlines; an empty collection draws nothing. */
+  historicalBoundaries?: BoundaryCollection | null;
+  /** Hide the base style's modern political boundaries while the historical overlay is active. */
+  hideModernBoundaries?: boolean;
   flyTarget?: { lon: number; lat: number; zoom?: number; key: number } | null;
   initialCamera?: { lon: number; lat: number; zoom: number } | null;
   onHubClick: (hub: Hub) => void;
@@ -65,6 +81,7 @@ interface MapWorkspaceProps {
   onCameraChange?: (camera: { lon: number; lat: number; zoom: number }) => void;
   onCorridorClick?: (corridor: Corridor) => void;
   onShockHub?: (hub: Hub) => void;
+  onCaseStudyClick?: (id: string) => void;
   onMapReady?: (handle: MapHandle) => void;
 }
 
@@ -98,6 +115,7 @@ export function MapWorkspace(props: MapWorkspaceProps) {
     onCameraChange: props.onCameraChange,
     onCorridorClick: props.onCorridorClick,
     onShockHub: props.onShockHub,
+    onCaseStudyClick: props.onCaseStudyClick,
     onMapReady: props.onMapReady,
     sandboxMode: props.sandboxMode,
     shockMode: props.shockMode,
@@ -109,6 +127,7 @@ export function MapWorkspace(props: MapWorkspaceProps) {
   callbacks.current.onCameraChange = props.onCameraChange;
   callbacks.current.onCorridorClick = props.onCorridorClick;
   callbacks.current.onShockHub = props.onShockHub;
+  callbacks.current.onCaseStudyClick = props.onCaseStudyClick;
   callbacks.current.onMapReady = props.onMapReady;
   callbacks.current.sandboxMode = props.sandboxMode;
   callbacks.current.shockMode = props.shockMode;
@@ -158,6 +177,30 @@ export function MapWorkspace(props: MapWorkspaceProps) {
     map.on('mouseleave', 'corridors-hit', () => {
       map.getCanvas().style.cursor = '';
     });
+    map.on('click', 'case-clusters', (e: maplibregl.MapMouseEvent & { features?: maplibregl.MapGeoJSONFeature[] }) => {
+      const feature = e.features?.[0];
+      if (!feature) return;
+      const clusterId = feature.properties?.cluster_id;
+      if (clusterId === undefined) return;
+      const source = map.getSource('case-studies') as maplibregl.GeoJSONSource | undefined;
+      const coordinates = feature.geometry.type === 'Point' ? feature.geometry.coordinates : undefined;
+      if (!source || !coordinates) return;
+      void source.getClusterExpansionZoom(clusterId).then((zoom) => {
+        map.easeTo({ center: [coordinates[0], coordinates[1]], zoom, duration: 700 });
+      });
+    });
+    map.on('click', 'case-points', (e: maplibregl.MapMouseEvent & { features?: maplibregl.MapGeoJSONFeature[] }) => {
+      const id = e.features?.[0]?.properties?.id;
+      if (typeof id === 'string') callbacks.current.onCaseStudyClick?.(id);
+    });
+    for (const layer of ['case-clusters', 'case-points']) {
+      map.on('mouseenter', layer, () => {
+        map.getCanvas().style.cursor = 'pointer';
+      });
+      map.on('mouseleave', layer, () => {
+        map.getCanvas().style.cursor = '';
+      });
+    }
     map.on('moveend', () => {
       const center = map.getCenter();
       callbacks.current.onCameraChange?.({ lon: center.lng, lat: center.lat, zoom: map.getZoom() });
@@ -343,6 +386,26 @@ export function MapWorkspace(props: MapWorkspaceProps) {
   useEffect(() => {
     const map = refs.current.map;
     if (!map || !refs.current.loaded) return;
+    const features = (props.caseStudies ?? []).map((pin) => ({
+      type: 'Feature' as const,
+      properties: { id: pin.id, title: pin.title, year: pin.year, theme: pin.theme },
+      geometry: { type: 'Point' as const, coordinates: [pin.lon, pin.lat] },
+    }));
+    setSourceData(map, 'case-studies', { type: 'FeatureCollection', features });
+  }, [props.caseStudies, mapReady]);
+
+  useEffect(() => {
+    const map = refs.current.map;
+    if (!map || !refs.current.loaded) return;
+    setSourceData(map, 'historical-boundaries', props.historicalBoundaries ?? EMPTY_FC);
+    if (map.getLayer('boundaries')) {
+      map.setPaintProperty('boundaries', 'line-opacity', props.hideModernBoundaries ? 0 : 0.7);
+    }
+  }, [props.historicalBoundaries, props.hideModernBoundaries, mapReady]);
+
+  useEffect(() => {
+    const map = refs.current.map;
+    if (!map || !refs.current.loaded) return;
     const wants = Boolean(props.playing) && overlays.particles;
     if (!wants) {
       setSourceData(map, 'flow-particles', EMPTY_FC);
@@ -494,6 +557,16 @@ function setSources(map: MLMap): void {
   addSource('supply-flows', EMPTY_FC);
   addSource('recon-ellipse', EMPTY_FC);
   addSource('fog-heatmap', EMPTY_FC);
+  addSource('historical-boundaries', EMPTY_FC);
+  if (!map.getSource('case-studies')) {
+    map.addSource('case-studies', {
+      type: 'geojson',
+      data: EMPTY_FC as never,
+      cluster: true,
+      clusterMaxZoom: 5,
+      clusterRadius: 48,
+    });
+  }
 
   const addLayer = (layer: Parameters<MLMap['addLayer']>[0]) => {
     if (!map.getLayer(layer.id)) map.addLayer(layer);
@@ -691,5 +764,51 @@ function setSources(map: MLMap): void {
     type: 'line',
     source: 'recon-ellipse',
     paint: { 'line-color': '#3F6C7A', 'line-width': 1.2, 'line-dasharray': [2, 2], 'line-opacity': 0.85 },
+  });
+  addLayer({
+    id: 'historical-boundaries-line',
+    type: 'line',
+    source: 'historical-boundaries',
+    paint: {
+      'line-color': '#6B1D2F',
+      'line-width': ['interpolate', ['linear'], ['zoom'], 3, 0.7, 7, 1.8],
+      'line-dasharray': [4, 2],
+      'line-opacity': 0.78,
+    },
+  });
+  addLayer({
+    id: 'case-clusters',
+    type: 'circle',
+    source: 'case-studies',
+    filter: ['has', 'point_count'],
+    paint: {
+      'circle-color': '#6B1D2F',
+      'circle-opacity': 0.88,
+      'circle-radius': ['step', ['get', 'point_count'], 14, 3, 18, 8, 23],
+      'circle-stroke-color': '#FAF3E8',
+      'circle-stroke-width': 1.5,
+    },
+  });
+  addLayer({
+    id: 'case-points',
+    type: 'circle',
+    source: 'case-studies',
+    filter: ['!', ['has', 'point_count']],
+    paint: {
+      'circle-color': [
+        'match',
+        ['get', 'theme'],
+        'empires', '#6B1D2F',
+        'trade', '#B45309',
+        'science', '#2F5D6B',
+        'revolutions', '#9A3412',
+        'urbanism', '#4A5D23',
+        '#6B1D2F',
+      ],
+      'circle-radius': ['interpolate', ['linear'], ['zoom'], 2, 4, 6, 7],
+      'circle-stroke-color': '#FAF3E8',
+      'circle-stroke-width': 1.2,
+      'circle-opacity': 0.92,
+    },
   });
 }

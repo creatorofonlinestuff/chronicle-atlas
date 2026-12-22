@@ -33,6 +33,7 @@ Built as a polyglot application: TypeScript/React (UI), Go (network engines), Ru
 - **Share & export**: the URL always encodes your exact branch; export a JSON snapshot or a Markdown Chronicle Report.
 - **Self-healing local persistence**: branches, sandbox hubs/corridors, hydrology settings and map camera are autosaved to a versioned `localStorage` envelope. Corrupt, stale-version or unreadable entries are discarded and rebuilt instead of crashing the app; an in-memory fallback keeps working when storage is blocked.
 - **Thirty-four-model math inspector**: every metric carries a medallion that opens the exact equation, variable legend and analytical interpretation. The War Room's Models tab evaluates all thirty-four against the live branch.
+- **Thirty case studies, 2600 BCE – 1991 CE**: a schema-validated comparative atlas with a global timeline, theme filters, clustered map pins, four-tab analysis (causes, consequences, historiography, meanwhile), validated Wikipedia/Wikidata/Commons dossiers, and a citation-grounded historian with a deterministic offline fallback.
 - **Analytical studios**: a **File Analyzer** (PDF/TXT/MD/CSV/GeoJSON → TF-IDF/BM25 salience, lexical drift, place/year graph, scenario seed), **Chronicle Notes** (concept-graph centrality, Shannon density, causal-claim consistency checks), and a **Custom Topic Studio** that synthesises hubs, corridors, basins, factions and forks for any era or geography from a built-in world gazetteer.
 - **Oracle grounding**: when the AI oracle rewrites a dispatch, it is briefed on the sharpest diverging model values and the grounding is shown as chips on the filed edition.
 
@@ -71,6 +72,55 @@ The canonical TypeScript implementations live in `src/sim/models.ts`, `src/sim/m
 
 ---
 
+## Thirty case studies
+
+The comparative atlas in `src/data/caseStudiesData.ts` ships all thirty studies
+required by the brief, from Indus urban planning (2600 BCE) to the Berlin Wall and
+the dissolution of the Soviet bloc (1989–1991). It is a first-class module, not a
+list of title/year stubs.
+
+- **Schema** (`src/data/caseStudies.ts`): signed BCE/CE spans with an anchor year,
+  a validated coordinate, historical and modern place names, a polity id, themes,
+  structural causes, an immediate trigger, first- and second-order consequences,
+  primary evidence (quote, artifact or source summary), two or more competing
+  historiographical interpretations, and at least two distinct "Meanwhile in…"
+  regions. `validateCaseStudies` checks every field, unique ids/orders, span
+  ordering, anchor containment, coordinates and cross-references.
+- **No year zero**: `parseHistoricalYear` accepts `2600 BCE`, `c. 1200 BCE`,
+  `1324 CE`, signed integers and bare years, rejects zero/garbage, and
+  `formatHistoricalSpan` shares era suffixes only when the whole span is BCE or CE.
+- **Timeline & map**: the Cases sheet has a 2600 BCE–1991 CE scrubber with
+  year/decade precision, era bookmarks, theme chips, and a three-lane tick layout
+  so dense centuries do not collapse into one blob. On the map the thirty pins are
+  a clustered MapLibre GeoJSON source; cluster clicks expand the zoom, point
+  clicks open the case sheet.
+- **Historical borders**: `src/lib/historicalBoundaries.ts` queries
+  OpenHistoricalMap's Overpass endpoint for dated `boundary=administrative`
+  outlines, filters them by `start_date`/`end_date`, validates every coordinate,
+  and caches the result. Undated features are rejected by design, and when the
+  query is empty or offline the overlay stays blank while the base style's modern
+  boundaries are hidden: no modern border is ever substituted for a historical
+  one. Converted CShapes 2.0, Pleiades and AWMC GeoJSON snapshots can be dropped
+  into `public/data/` (see its README).
+- **Open knowledge** (`src/lib/historicalKnowledge.ts`): Wikipedia REST,
+  Wikidata's MediaWiki/SPARQL endpoints and Wikimedia Commons image metadata are
+  fetched only on request, parsed defensively, coordinate-checked against the
+  curated point, attributed, and cached in `localStorage` for a week. A failed
+  image renders an editorial fallback card.
+- **AI Historian** (`src/lib/historian.ts`, `api/case-oracle.ts`): the
+  deterministic answer is composed only from the dossier. If the optional oracle
+  is enabled, its answer is accepted only when every year-like number and every
+  `[CS:id]` citation is traceable to the supplied context; otherwise the archive
+  answer is shown with the rejection reason. `VITE_ORACLE_ENABLED=1` opts into the
+  server route.
+
+`src/data/caseStudies.test.ts`, `src/lib/historicalKnowledge.test.ts`,
+`src/lib/historicalBoundaries.test.ts` and `src/lib/historian.test.ts` cover the
+corpus, BCE/CE parsing, coordinate guards, GeoJSON validation, cache/offline
+fallbacks, causal templates and citation grounding.
+
+---
+
 ## Architecture
 
 | Layer | Language | Location | Role | TS fallback |
@@ -104,6 +154,7 @@ The front end always computes local results first, then upgrades to a deployed e
 | `/api/go/level4-models` | POST | Go | Ten spatial-network models over a hub/corridor payload |
 | `/api/py/level4_models` | POST | Python | Ten cliodynamics, climate, demographic and information models |
 | `/api/dispatch` | POST | Node/TS | Optional AI newspaper/cable rewrite, archive fallback |
+| `/api/case-oracle` | POST | Node/TS | Optional grounded case-study historian; the client validates years/citations and falls back deterministically |
 
 Go functions are file-based Vercel Functions: each `.go` file exports a uniquely named `http.HandlerFunc` (`SimEngine`, `HydroRailFlow`) and shares the root `go.mod`. Python functions use `BaseHTTPRequestHandler` classes named `handler`.
 
@@ -129,6 +180,8 @@ The app is zero-key by design. Optional variables (see `.env.example`):
 | `GEMINI_API_KEY` | no | Enables Gemini dispatch generation |
 | `OPENROUTER_API_KEY` | no | Enables OpenRouter dispatch generation |
 | `OPENROUTER_MODEL` | no | OpenRouter model id (defaults to `openrouter/auto`; the free model catalogue rotates) |
+| `VITE_WASM_TIMELINE` | no | Set to `1` only after copying `rust-timeline/pkg/*` into `public/wasm/`; unset keeps the TS fallback and avoids a 404 |
+| `VITE_ORACLE_ENABLED` | no | Set to `1` only when `/api/case-oracle` is deployed and reachable; unset uses the deterministic grounded historian |
 
 Never commit real values. Add them to Vercel with `vercel env add GEMINI_API_KEY` (stdin, `--sensitive`). If the OpenRouter account has no credits, point `OPENROUTER_MODEL` at a currently available free model; otherwise the archive edition is returned.
 
@@ -137,13 +190,15 @@ Never commit real values. Add them to Vercel with `vercel env add GEMINI_API_KEY
 ## Testing
 
 ```bash
-npm test                                          # Vitest: UI + engines + models (508)
+npm test                                          # Vitest: UI + engines + models + case studies (557)
 python -m pytest tests/python -q                   # Python engines (83)
 go test ./...                                     # Go engines (40) - needs Go 1.22+
 cargo test --manifest-path rust-timeline/Cargo.toml # Rust crate (11) - needs Rust
 ```
 
-The Go tests live in `go-tests/` so that the Vercel Go functions in `api/go/` stay clean. They cover gravity symmetry/friction, Krugman determinism, max-flow/min-cut equality, Muskingum weight and attenuation invariants, Strahler orders, flow conservation, Sinkhorn marginals, Gomory–Hu pairwise cuts, Fiedler values, Katz centrality, RK4 accuracy, Moran's I signs, Huff probability rows, Cournot toll responses, percolation monotonicity and A* optimality. Rust tests cover hash determinism, divergence symmetry and Voronoi area/weight invariants. Python tests cover elasticity monotonicity, urbanisation curves, causal chains, payoff symmetry, Nash verification, imposed policies, QRE probability sums and concentration limits, Richardson stability, Turchin PSI bounds, Fisher–KPP front growth, SDT trajectories, Stommel hysteresis, Malthus–Boserup capacity, SIR-V conservation, Hawkes branching recovery, HMM regime recovery, JS/NCD ordering, Leontief inversion, Lotka–Volterra invariants and PageRank stationarity. The Level 11 suites add Go interdiction budget/blockade tests, Rust entropy and ESS fixtures, and Python fog-likelihood, systematic-resampling and Kalai–Smorodinsky fixtures shared with TypeScript.
+The thirty-study suite adds BCE/CE parsing, all-corpus schema validation, coordinate and
+GeoJSON guards, open-knowledge parsing and cache fallbacks, and grounded-historian
+citation checks. The Go tests live in `go-tests/` so that the Vercel Go functions in `api/go/` stay clean. They cover gravity symmetry/friction, Krugman determinism, max-flow/min-cut equality, Muskingum weight and attenuation invariants, Strahler orders, flow conservation, Sinkhorn marginals, Gomory–Hu pairwise cuts, Fiedler values, Katz centrality, RK4 accuracy, Moran's I signs, Huff probability rows, Cournot toll responses, percolation monotonicity and A* optimality. Rust tests cover hash determinism, divergence symmetry and Voronoi area/weight invariants. Python tests cover elasticity monotonicity, urbanisation curves, causal chains, payoff symmetry, Nash verification, imposed policies, QRE probability sums and concentration limits, Richardson stability, Turchin PSI bounds, Fisher–KPP front growth, SDT trajectories, Stommel hysteresis, Malthus–Boserup capacity, SIR-V conservation, Hawkes branching recovery, HMM regime recovery, JS/NCD ordering, Leontief inversion, Lotka–Volterra invariants and PageRank stationarity. The Level 11 suites add Go interdiction budget/blockade tests, Rust entropy and ESS fixtures, and Python fog-likelihood, systematic-resampling and Kalai–Smorodinsky fixtures shared with TypeScript.
 
 Rust/Wasm is optional at runtime: if `rust-timeline/pkg/chronicle_atlas.js` is copied to `public/wasm/`, the app loads it and reports `Rust/Wasm` in the engine chips; otherwise the TypeScript implementation is used.
 
@@ -202,8 +257,8 @@ chronicle-atlas/
 ├── rust-timeline/               # Rust crate (Wasm-capable)
 ├── scripts/capture-audit.mjs    # refresh docs/assets screenshots
 ├── src/
-│   ├── components/              # map, scrubber, drawers, studios, war room…
-│   ├── data/                    # scenarios + domain types
+│   ├── components/              # map, scrubber, case atlas, drawers, studios, war room…
+│   ├── data/                    # scenarios, 30 case studies + domain types
 │   ├── lib/                     # share codec, storage, notes, analyzers, geo
 │   ├── map/                     # archival MapLibre style
 │   └── sim/                     # 34 TS models + fallbacks
@@ -217,6 +272,7 @@ chronicle-atlas/
 - **No generic SaaS chrome.** Parchment (`#FAF8F5`), charcoal ink (`#1C1917`), burgundy (`#6B1D2F`), midnight (`#12100E`), antique gold (`#B45309`), editorial serif display with tabular monospace telemetry.
 - **Papertrail read-only audit.** Papertrail · TEA's current stylesheet is a midnight editorial system (`#14100E` paper, `#FAF3E8` ink, `#E5A93C` action gold) that also uses `#B45309`. Chronicle keeps its parchment/burgundy identity on the map and HUD, and adopts Papertrail's midnight surface, elevated cards, gold highlights and hairline dividers for the War Room, AI Dispatch, File Analyzer, Notes and Topic Studio. No file in `paper-trail-assessment` was modified. The full comparison is recorded in `docs/visual-audit.md`.
 - **Image archive.** Design captures belong in `docs/assets/` and are referenced from `docs/visual-audit.md`; future agents must append rather than delete.
+- **Figma UI system.** [Chronicle Atlas · Cartographic & Editorial UI System](https://www.figma.com/design/fCKepeo1vB0J3CgW8OCAo6) was created through the Figma MCP on 2026-12-22. The Figma Starter plan's MCP call limit was reached immediately afterwards, so the file could not be populated and no named version ID could be saved; `docs/assets/` holds the implemented UI captures until the plan limit allows further MCP writes.
 - **Local-first**. Simulation, dispatch, branch tree and dossiers are deterministic and computed in the browser. Serverless engines are upgrades, never prerequisites.
 - **Deterministic by construction.** Seeded PRNGs and canonical path keys mean the same branch always produces the same ledger, hash and dispatch.
 - **Resilient by construction.** Saved sessions are validated field by field on load; bad entries are healed rather than trusted.

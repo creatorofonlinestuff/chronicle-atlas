@@ -162,6 +162,21 @@ describe('Chronicle · Atlas app shell', () => {
     expect(document.querySelector('.active-shock-list')?.textContent).toContain('Port Blockade');
   });
 
+  it('opens the thirty-study atlas and answers with grounded history', async () => {
+    render(<App />);
+    fireEvent.click(screen.getByRole('button', { name: 'Thirty Case Studies' }));
+    expect(screen.getByRole('heading', { name: 'The Comparative Atlas' })).toBeInTheDocument();
+    expect(screen.getByRole('slider', { name: 'Case study timeline year' })).toHaveValue('1453');
+    fireEvent.click(screen.getByRole('button', { name: /^Trade/ }));
+    fireEvent.click(screen.getByRole('button', { name: /Open case 10:/ }));
+    expect(screen.getByRole('heading', { name: /Indian Ocean Monsoon Navigation/ })).toBeInTheDocument();
+    fireEvent.mouseDown(screen.getByRole('tab', { name: 'Meanwhile' }));
+    expect(screen.getByText('Meanwhile in the world')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'What if this had not happened?' }));
+    expect(await screen.findByText(/Grounded counterfactual/)).toBeInTheDocument();
+    expect(screen.getByText('Deterministic archive')).toBeInTheDocument();
+  });
+
   it('toggles the split timeline comparator', () => {
     render(<App />);
     fireEvent.click(screen.getByRole('button', { name: 'Layers' }));
