@@ -168,3 +168,27 @@ Flaws caught in the captures and fixed:
 3. **Mobile analysis opened mid-scroll.** Selecting a case on 390x844 left the sheet scrolled past the title and back button. The sheet now scrolls to the top on narrow viewports only; desktop keeps its register position.
 
 The map clustering, cluster expansion and point-to-sheet opening were exercised in the same pass. The OHM boundary toggle was exercised; for the 1757 Palashi viewport it returned no dated outlines and correctly reported that the overlay stays empty rather than showing modern borders.
+
+## 2026-12-22/23 - Phase 2: bundled polities, Wasm timeline and 500-event pacing
+
+Audited with the Playwright MCP browser and the local `scripts/perf-audit.mjs` harness against the production preview and the live deployment. Captures (append-only):
+
+- `bundled-era-mughal-1715.png` - Palashi 1757 with the bundled 1715 CE polity layer. The status line reads: "Bundled 1715 CE polity snapshot (earlier than the requested year by 42 years) ... At this site: Mughal Empire." Modern base boundaries are hidden.
+- `bundled-era-mauryan-323bce.png` - Ashoka 261 BCE with the bundled 323 BCE layer; at Dhauli the resolved polity is Magadha. The camera flew to the case region via "Show on map".
+- `case-comparison-desktop.png` - the Compare Two mode (Ashoka vs Fall of Constantinople) with the split dossier and synthesis.
+- `case-partition-mobile-final.png` - 390x844 analysis with zero horizontal overflow (`documentElement.scrollWidth === 390`).
+- `perf-stress-500.png` - the `?stress=500` capture from the performance harness.
+
+Performance: `?stress=500` seeds 500 deterministic synthetic events alongside the 30 flagship studies. The harness warms up, then performs 80 timeline scrubs and records `requestAnimationFrame` pacing. Latest passing run (`docs/performance-audit.json`): **16.7 ms median frame time, 59.9 FPS**, 20/80 long frames, p95 66.7 ms (varies with GC and debounced commits). The Rust/Wasm engine was reported by the timeline chip, and the 500-event stress band was loaded.
+
+Optimisations made after the first failing runs (2-20 FPS):
+
+1. Froze the WebGL map to a half-resolution JPEG snapshot while a sheet is open; the live canvas is hidden but stays mounted.
+2. Replaced the native range thumb with an invisible, still keyboard-accessible input, because the native thumb repaint dominated frame time in software rendering.
+3. Moved the cursor to a composited `translate3d` layer with a 220 ms CSS interpolation, throttled to ~20 Hz updates.
+4. Throttled the numeric readout to ~4.5 Hz and debounced the heavier derived panels to 400 ms, with immediate commit on pointer/key release.
+5. Memoised the 30-card register, moved year-dependent text out of card styles, and added paint containment.
+
+Live oracle: `/api/case-oracle` is deployed with `VITE_ORACLE_ENABLED=1` and returns HTTP 200. The configured OpenRouter provider returned no response, so the UI displayed the deterministic grounded archive answer and reported the provider fallback reason. No oracle answer is claimed. Provider cascading (Gemini -> OpenRouter -> OpenAI -> Mistral), one corrective retry and the client-side year/citation guard are implemented and type-checked.
+
+Figma MCP was intentionally skipped in this phase because the Starter-plan call limit is exhausted.

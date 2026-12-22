@@ -219,7 +219,7 @@ Never commit real values. Add them to Vercel with `vercel env add GEMINI_API_KEY
 ## Testing
 
 ```bash
-npm test                                          # Vitest: UI + engines + models + case studies (583)
+npm test                                          # Vitest: UI + engines + models + case studies (584)
 python -m pytest tests/python -q                   # Python engines (83)
 go test ./...                                     # Go engines (40) - needs Go 1.22+
 cargo test --manifest-path rust-timeline/Cargo.toml # Rust crate (13) - needs Rust

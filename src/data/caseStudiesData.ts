@@ -356,6 +356,7 @@ export const CASE_STUDIES: CaseStudy[] = [
       {
         region: 'Magadha',
         text: 'Ajatashatru (c. 492–460 BCE) was expanding the Magadhan state in Bihar, roughly contemporary with the Buddha\u2019s later life.',
+        caseStudyId: 'magadha-rise',
       },
       {
         region: 'Carthage and Sicily',
@@ -661,6 +662,7 @@ export const CASE_STUDIES: CaseStudy[] = [
       {
         region: 'South India',
         text: 'The Satavahana and Chera worlds were linked to Roman maritime trade (see the Muziris study).',
+        caseStudyId: 'muziris-trade',
       },
     ],
     links: { wikipedia: 'Kushan Empire', commons: 'Category:Kushan Empire' },
@@ -727,6 +729,7 @@ export const CASE_STUDIES: CaseStudy[] = [
       {
         region: 'Kushan northwest',
         text: 'Kushan power and Buddhist patronage were consolidating Gandhara (see the Kushan study).',
+        caseStudyId: 'kushan-gandhara',
       },
       {
         region: 'Han China',
@@ -883,6 +886,7 @@ export const CASE_STUDIES: CaseStudy[] = [
       {
         region: 'South Asia',
         text: 'Post-Gupta regional kingdoms were consolidating while Buddhist monastic centres like Nalanda grew (see the Gupta study).',
+        caseStudyId: 'gupta-nalanda',
       },
     ],
     links: { wikipedia: 'Plague of Justinian', commons: 'Category:Plague of Justinian' },
@@ -1470,6 +1474,7 @@ export const CASE_STUDIES: CaseStudy[] = [
       {
         region: 'Ottoman lands',
         text: 'Mehmed II was preparing the siege of Constantinople, which fell in 1453.',
+        caseStudyId: 'constantinople-1453',
       },
       {
         region: 'Inca highlands',
@@ -1553,6 +1558,7 @@ export const CASE_STUDIES: CaseStudy[] = [
       {
         region: 'Rhineland',
         text: 'Gutenberg\u2019s press was in production; print would soon give Europe a new medium for both humanist scholarship and religious conflict.',
+        caseStudyId: 'gutenberg',
       },
     ],
     links: { wikipedia: 'Fall of Constantinople', commons: 'Category:Fall of Constantinople' },
@@ -2078,6 +2084,7 @@ export const CASE_STUDIES: CaseStudy[] = [
       {
         region: 'Japan',
         text: 'Meiji reforms were in full flow (see the Meiji study), a non-Western state copying European imperial methods while resisting extraterritoriality.',
+        caseStudyId: 'meiji',
       },
       {
         region: 'Qing China',
