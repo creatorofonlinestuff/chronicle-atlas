@@ -404,6 +404,270 @@ pub fn propagate_shockwave(
     arrivals
 }
 
+/// Saturating superposition of independent shock amplitudes:
+/// A_net = 1 - prod(1 - clamp(A_k, 0, 1)).
+pub fn combine_amplitudes(values: &[f64]) -> f64 {
+    let mut remaining = 1.0f64;
+    for value in values {
+        let clamped = if value.is_finite() { value.clamp(0.0, 1.0) } else { 0.0 };
+        remaining *= 1.0 - clamped;
+    }
+    1.0 - remaining
+}
+
+/// One independent origin of a multi-source shockwave.
+pub struct ShockSource<'a> {
+    pub seeds: &'a [u32],
+    pub impulse: f64,
+    pub attenuation: Option<f64>,
+    pub delay_years: f64,
+}
+
+/// A node reached by a multi-source shockwave.
+#[derive(Debug, Clone)]
+pub struct MultiShockArrival {
+    pub id: u32,
+    pub year: f64,
+    pub amplitude: f64,
+    pub contributions: Vec<f64>,
+    pub path: Vec<u32>,
+    pub primary: usize,
+    pub secondary: Vec<usize>,
+}
+
+/// Independent per-source propagation followed by saturating superposition.
+pub fn propagate_multi_shockwave(
+    node_years: &[f64],
+    edges: &[ShockEdge],
+    sources: &[ShockSource],
+    attenuation: f64,
+) -> Vec<MultiShockArrival> {
+    let count = node_years.len();
+    let mut contributions: Vec<Vec<f64>> = vec![vec![0.0; sources.len()]; count];
+    let mut paths: Vec<Vec<Option<Vec<u32>>>> = vec![vec![None; count]; sources.len()];
+    for (source_index, source) in sources.iter().enumerate() {
+        let raw = source.attenuation.unwrap_or(attenuation);
+        let lambda = if raw.is_finite() { raw.max(0.0) } else { 0.0 };
+        let delay = if source.delay_years.is_finite() { source.delay_years.max(0.0) } else { 0.0 };
+        let factor = (-lambda * delay).exp();
+        for arrival in propagate_shockwave(node_years, edges, source.seeds, source.impulse, lambda) {
+            let scaled = arrival.amplitude * factor;
+            if !scaled.is_finite() || scaled <= 1e-9 {
+                continue;
+            }
+            contributions[arrival.id as usize][source_index] = scaled;
+            paths[source_index][arrival.id as usize] = Some(arrival.path);
+        }
+    }
+    let mut out = Vec::new();
+    for node in 0..count {
+        let values = &contributions[node];
+        if values.iter().all(|value| *value <= 1e-9) {
+            continue;
+        }
+        let amplitude = combine_amplitudes(values);
+        let mut primary = 0usize;
+        for (index, value) in values.iter().enumerate() {
+            if *value <= 1e-9 {
+                continue;
+            }
+            if values[primary] <= 1e-9 || *value > values[primary] + 1e-12 {
+                primary = index;
+            }
+        }
+        let mut secondary: Vec<usize> = values
+            .iter()
+            .enumerate()
+            .filter(|(index, value)| *index != primary && **value > 1e-9)
+            .map(|(index, _)| index)
+            .collect();
+        secondary.sort_by(|a, b| {
+            values[*b]
+                .partial_cmp(&values[*a])
+                .unwrap_or(std::cmp::Ordering::Equal)
+                .then_with(|| a.cmp(b))
+        });
+        let path = paths[primary][node].clone().unwrap_or_else(|| vec![node as u32]);
+        out.push(MultiShockArrival {
+            id: node as u32,
+            year: node_years[node],
+            amplitude,
+            contributions: values.clone(),
+            path,
+            primary,
+            secondary,
+        });
+    }
+    out.sort_by(|a, b| {
+        a.year
+            .partial_cmp(&b.year)
+            .unwrap_or(std::cmp::Ordering::Equal)
+            .then_with(|| a.id.cmp(&b.id))
+    });
+    out
+}
+
+#[derive(Debug, Clone)]
+struct ResidualEdge {
+    to: usize,
+    rev: usize,
+    capacity: f64,
+}
+
+/// Max-flow / min-cut summary over a directed capacitated graph.
+#[derive(Debug, Clone)]
+pub struct FlowSummary {
+    pub value: f64,
+    /// Input edge indices crossing the recovered minimum cut.
+    pub min_cut: Vec<usize>,
+}
+
+fn residual_reachable(residual: &[Vec<ResidualEdge>], source: usize) -> Vec<bool> {
+    let mut seen = vec![false; residual.len()];
+    seen[source] = true;
+    let mut queue = std::collections::VecDeque::from([source]);
+    while let Some(node) = queue.pop_front() {
+        for edge in &residual[node] {
+            if edge.capacity > 1e-12 && !seen[edge.to] {
+                seen[edge.to] = true;
+                queue.push_back(edge.to);
+            }
+        }
+    }
+    seen
+}
+
+fn dinic_dfs(
+    residual: &mut [Vec<ResidualEdge>],
+    level: &[i32],
+    cursor: &mut [usize],
+    node: usize,
+    sink: usize,
+    pushed: f64,
+) -> f64 {
+    if node == sink {
+        return pushed;
+    }
+    while cursor[node] < residual[node].len() {
+        let index = cursor[node];
+        let (to, rev, capacity) = {
+            let edge = &residual[node][index];
+            (edge.to, edge.rev, edge.capacity)
+        };
+        if capacity > 1e-12 && level[to] == level[node] + 1 {
+            let sent = dinic_dfs(residual, level, cursor, to, sink, pushed.min(capacity));
+            if sent > 1e-12 {
+                residual[node][index].capacity -= sent;
+                residual[to][rev].capacity += sent;
+                return sent;
+            }
+        }
+        cursor[node] += 1;
+    }
+    0.0
+}
+
+/// Dinic's blocking-flow algorithm over `(from, to, capacity)` input edges.
+pub fn max_flow(node_count: usize, edges: &[(u32, u32, f64)], source: u32, sink: u32) -> FlowSummary {
+    let mut residual: Vec<Vec<ResidualEdge>> = vec![Vec::new(); node_count];
+    for (from, to, capacity) in edges {
+        if *from as usize >= node_count || *to as usize >= node_count {
+            continue;
+        }
+        if !capacity.is_finite() || *capacity <= 0.0 {
+            continue;
+        }
+        let (from, to) = (*from as usize, *to as usize);
+        let forward = ResidualEdge { to, rev: residual[to].len(), capacity: *capacity };
+        let backward = ResidualEdge { to: from, rev: residual[from].len(), capacity: 0.0 };
+        residual[from].push(forward);
+        residual[to].push(backward);
+    }
+    let source = source as usize;
+    let sink = sink as usize;
+    let mut value = 0.0;
+    if source != sink && source < node_count && sink < node_count {
+        loop {
+            let mut level = vec![-1i32; node_count];
+            level[source] = 0;
+            let mut queue = std::collections::VecDeque::from([source]);
+            while let Some(node) = queue.pop_front() {
+                for edge in &residual[node] {
+                    if edge.capacity > 1e-12 && level[edge.to] < 0 {
+                        level[edge.to] = level[node] + 1;
+                        queue.push_back(edge.to);
+                    }
+                }
+            }
+            if level[sink] < 0 {
+                break;
+            }
+            let mut cursor = vec![0usize; node_count];
+            loop {
+                let sent = dinic_dfs(&mut residual, &level, &mut cursor, source, sink, f64::INFINITY);
+                if sent <= 1e-12 {
+                    break;
+                }
+                value += sent;
+            }
+        }
+    }
+    let reachable = residual_reachable(&residual, source);
+    let min_cut = edges
+        .iter()
+        .enumerate()
+        .filter(|(_, (from, to, capacity))| {
+            reachable[*from as usize] && !reachable[*to as usize] && capacity.is_finite() && *capacity > 0.0
+        })
+        .map(|(index, _)| index)
+        .collect();
+    FlowSummary { value, min_cut }
+}
+
+/// Capacity of the widest (maximum-bottleneck) path between two nodes.
+pub fn widest_path(node_count: usize, edges: &[(u32, u32, f64)], from: u32, to: u32) -> f64 {
+    if from == to {
+        return f64::INFINITY;
+    }
+    if from as usize >= node_count || to as usize >= node_count {
+        return 0.0;
+    }
+    let mut adjacency: Vec<Vec<(usize, f64)>> = vec![Vec::new(); node_count];
+    for (a, b, capacity) in edges {
+        if *a as usize >= node_count || *b as usize >= node_count || !capacity.is_finite() || *capacity <= 0.0 {
+            continue;
+        }
+        adjacency[*a as usize].push((*b as usize, *capacity));
+        adjacency[*b as usize].push((*a as usize, *capacity));
+    }
+    let mut best = vec![0.0f64; node_count];
+    let mut settled = vec![false; node_count];
+    best[from as usize] = f64::INFINITY;
+    for _ in 0..node_count {
+        let mut current: Option<usize> = None;
+        for node in 0..node_count {
+            if settled[node] || best[node] <= 0.0 {
+                continue;
+            }
+            if current.is_none() || best[node] > best[current.unwrap()] + 1e-12 {
+                current = Some(node);
+            }
+        }
+        let Some(node) = current else { break };
+        if node == to as usize {
+            break;
+        }
+        settled[node] = true;
+        for (next, capacity) in &adjacency[node] {
+            let candidate = best[node].min(*capacity);
+            if candidate > best[*next] + 1e-12 {
+                best[*next] = candidate;
+            }
+        }
+    }
+    best[to as usize]
+}
+
 /// Indices of point events whose year lies in the inclusive range.
 /// The range is normalised, so `(1991, -2600)` is the same interval.
 pub fn events_in_range(events: &[f64], start: f64, end: f64) -> Vec<u32> {
@@ -1603,6 +1867,138 @@ mod tests {
                 .map(|node| shock_index(node.as_str().unwrap()))
                 .collect();
             assert_eq!(actual.path, expected_path, "dominant path for {}", expected["id"]);
+        }
+
+        let multi = &value["multi_shockwave"];
+        let multi_seed_lists: Vec<Vec<u32>> = multi["sources"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|source| {
+                source["seeds"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .map(|seed| shock_index(seed.as_str().unwrap()))
+                    .collect()
+            })
+            .collect();
+        let multi_sources: Vec<ShockSource> = multi_seed_lists
+            .iter()
+            .enumerate()
+            .map(|(index, seeds)| {
+                let source = &multi["sources"][index];
+                ShockSource {
+                    seeds,
+                    impulse: source["impulse"].as_f64().unwrap(),
+                    attenuation: source["attenuation"].as_f64(),
+                    delay_years: source["delayYears"].as_f64().unwrap_or(0.0),
+                }
+            })
+            .collect();
+        let multi_arrivals = propagate_multi_shockwave(
+            &shock_years,
+            &shock_edges,
+            &multi_sources,
+            multi["attenuation"].as_f64().unwrap(),
+        );
+        let multi_tolerance = multi["tolerance"].as_f64().unwrap();
+        for expected in multi["expected"].as_array().unwrap() {
+            let id = shock_index(expected["id"].as_str().unwrap());
+            let actual = multi_arrivals.iter().find(|arrival| arrival.id == id).expect("multi arrival");
+            assert!(
+                (actual.amplitude - expected["amplitude"].as_f64().unwrap()).abs() <= multi_tolerance,
+                "multi amplitude for {}",
+                expected["id"]
+            );
+            for (index, want) in expected["contributions"].as_array().unwrap().iter().enumerate() {
+                assert!(
+                    (actual.contributions[index] - want.as_f64().unwrap()).abs() <= multi_tolerance,
+                    "contribution {index} for {}",
+                    expected["id"]
+                );
+            }
+            assert_eq!(actual.primary, expected["primary"].as_u64().unwrap() as usize);
+            let secondary: Vec<usize> = expected["secondary"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|value| value.as_u64().unwrap() as usize)
+                .collect();
+            assert_eq!(actual.secondary, secondary);
+            let expected_path: Vec<u32> = expected["path"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|node| shock_index(node.as_str().unwrap()))
+                .collect();
+            assert_eq!(actual.path, expected_path, "multi path for {}", expected["id"]);
+        }
+        assert!((combine_amplitudes(&[0.5, 0.5]) - 0.75).abs() <= 1e-12);
+        assert_eq!(combine_amplitudes(&[1.0, 0.5]), 1.0);
+
+        let trade = &value["trade_flow"];
+        let trade_nodes: Vec<&str> = trade["nodes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|node| node.as_str().unwrap())
+            .collect();
+        let trade_index = |name: &str| trade_nodes.iter().position(|node| *node == name).expect(name) as u32;
+        let trade_edges: Vec<(u32, u32, f64)> = trade["edges"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|edge| {
+                (
+                    trade_index(edge["from"].as_str().unwrap()),
+                    trade_index(edge["to"].as_str().unwrap()),
+                    trade["capacity"][edge["type"].as_str().unwrap()].as_f64().unwrap(),
+                )
+            })
+            .collect();
+        let trade_from = trade_index(trade["from"].as_str().unwrap());
+        let trade_to = trade_index(trade["to"].as_str().unwrap());
+        let trade_tolerance = trade["tolerance"].as_f64().unwrap();
+        let baseline = max_flow(trade_nodes.len(), &trade_edges, trade_from, trade_to);
+        assert!((baseline.value - trade["expected_max_flow"].as_f64().unwrap()).abs() <= trade_tolerance);
+        let cut_capacity: f64 = baseline.min_cut.iter().map(|index| trade_edges[*index].2).sum();
+        assert!(
+            (cut_capacity - trade["expected_min_cut_capacity"].as_f64().unwrap()).abs() <= trade_tolerance
+        );
+        let key_for = |index: usize| {
+            format!(
+                "{}:{}->{}",
+                trade["edges"][index]["type"].as_str().unwrap(),
+                trade_nodes[trade_edges[index].0 as usize],
+                trade_nodes[trade_edges[index].1 as usize]
+            )
+        };
+        let mut cut_keys: Vec<String> = baseline.min_cut.iter().map(|index| key_for(*index)).collect();
+        cut_keys.sort();
+        let mut expected_keys: Vec<String> = trade["expected_min_cut_keys"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|key| key.as_str().unwrap().to_string())
+            .collect();
+        expected_keys.sort();
+        assert_eq!(cut_keys, expected_keys);
+        assert!(
+            (widest_path(trade_nodes.len(), &trade_edges, trade_from, trade_to)
+                - trade["expected_bottleneck_capacity"].as_f64().unwrap())
+            .abs()
+                <= trade_tolerance
+        );
+        for (key, impact) in trade["expected_impacts"].as_object().unwrap() {
+            let position = (0..trade_edges.len()).find(|index| key_for(*index) == *key).expect(key);
+            let mut without = trade_edges.clone();
+            without.remove(position);
+            let reduced = max_flow(trade_nodes.len(), &without, trade_from, trade_to).value;
+            assert!(
+                ((baseline.value - reduced) - impact.as_f64().unwrap()).abs() <= trade_tolerance,
+                "impact for {key}"
+            );
         }
     }
 

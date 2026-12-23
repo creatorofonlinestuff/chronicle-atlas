@@ -6,7 +6,8 @@
  * already validated by eraBoundaries, so this module only adds lineage,
  * precision confidence and contemporaneous place names.
  */
-import type { BoundaryCollection } from '../lib/historicalBoundaries';
+import type { BoundaryCollection, BoundaryFeature } from '../lib/historicalBoundaries';
+import { bboxIntersects, featureBounds } from '../lib/historicalBoundaries';
 import { politiesAtPoint } from '../lib/eraBoundaries';
 import { haversineKm } from '../lib/geo';
 import type { HistoricalPlace } from '../lib/historicalPlaces';
@@ -226,10 +227,194 @@ export function nearestPlace(
   return best;
 }
 
+export type SuccessionRelation = 'predecessor' | 'current' | 'successor';
+
+export interface SuccessionStep {
+  name: string;
+  relation: SuccessionRelation;
+  firstYear: number;
+  lastYear: number;
+}
+
+/**
+ * Chronological succession chain around one polity: predecessors (oldest
+ * first), the polity itself, then successor polities (earliest first).
+ * Lineage edges are authoritative; suzerain/partOf links fill the gaps.
+ */
+export function successionChain(
+  manifest: PolityManifest,
+  name: string,
+  limitPerSide = 3,
+): SuccessionStep[] {
+  const entry = manifest.byName.get(name);
+  const step = (name: string, relation: SuccessionRelation): SuccessionStep => {
+    const known = manifest.byName.get(name);
+    return {
+      name,
+      relation,
+      firstYear: known?.firstYear ?? 0,
+      lastYear: known?.lastYear ?? 0,
+    };
+  };
+  const predecessors = new Map<string, SuccessionStep>();
+  const successors = new Map<string, SuccessionStep>();
+  for (const edge of manifest.lineage) {
+    if (edge.child === name) predecessors.set(edge.parent, step(edge.parent, 'predecessor'));
+    if (edge.parent === name) successors.set(edge.child, step(edge.child, 'successor'));
+  }
+  for (const parent of [...(entry?.partsOf ?? []), ...(entry?.suzerains ?? [])]) {
+    if (parent !== name && !predecessors.has(parent)) predecessors.set(parent, step(parent, 'predecessor'));
+  }
+  // A polity that lists this one as its parent/suzerain is a successor.
+  for (const candidate of manifest.entries) {
+    if (candidate.name === name || successors.has(candidate.name)) continue;
+    if (candidate.partsOf.includes(name) || candidate.suzerains.includes(name)) {
+      successors.set(candidate.name, step(candidate.name, 'successor'));
+    }
+  }
+  const before = [...predecessors.values()]
+    .sort((a, b) => a.firstYear - b.firstYear || a.name.localeCompare(b.name))
+    .slice(-limitPerSide);
+  const after = [...successors.values()]
+    .sort((a, b) => a.firstYear - b.firstYear || a.name.localeCompare(b.name))
+    .slice(0, limitPerSide);
+  return [...before, step(name, 'current'), ...after];
+}
+
+export interface PolityEraChange {
+  before: string;
+  after: string;
+  /** Approximate overlap in square degrees from bounding boxes, not cadastral area. */
+  areaDeg2: number;
+}
+
+export interface PolityEraDiff {
+  yearA: number | null;
+  yearB: number | null;
+  /** Polities present only in the later snapshot. */
+  emerged: string[];
+  /** Polities present only in the earlier snapshot. */
+  dissolved: string[];
+  /** Polities present in both snapshots. */
+  retained: string[];
+  /** Overlapping territory whose sovereign name changed, largest overlap first. */
+  frontier: PolityEraChange[];
+  /** Polities involved in the most sovereignty handovers across the supplied eras. */
+  volatile: { name: string; changes: number }[];
+}
+
+type Bounds = [number, number, number, number];
+const boundsCache = new WeakMap<object, Bounds | null>();
+
+function featureBoundsCached(feature: BoundaryFeature): Bounds | null {
+  const cached = boundsCache.get(feature);
+  if (cached !== undefined) return cached;
+  const bounds = featureBounds(feature);
+  boundsCache.set(feature, bounds);
+  return bounds;
+}
+
+function polityName(feature: BoundaryFeature): string {
+  return String(feature.properties.polity ?? feature.properties.name ?? '').trim();
+}
+
+function eraYearOf(collection: BoundaryCollection): number | null {
+  for (const feature of collection.features) {
+    const year = feature.properties.eraYear;
+    if (typeof year === 'number' && Number.isFinite(year)) return year;
+  }
+  return null;
+}
+
+interface EraShape {
+  name: string;
+  bounds: Bounds;
+}
+
+/** Cap the work done on click; era snapshots have at most 900 features. */
+const ERA_DIFF_FEATURE_CAP = 450;
+
+function eraShapes(collection: BoundaryCollection): EraShape[] {
+  const out: EraShape[] = [];
+  for (const feature of collection.features.slice(0, ERA_DIFF_FEATURE_CAP)) {
+    const name = polityName(feature);
+    const bounds = featureBoundsCached(feature);
+    if (!name || !bounds) continue;
+    out.push({ name, bounds });
+  }
+  return out;
+}
+
+function overlapArea(a: Bounds, b: Bounds): number {
+  const width = Math.min(a[2], b[2]) - Math.max(a[0], b[0]);
+  const height = Math.min(a[3], b[3]) - Math.max(a[1], b[1]);
+  return width > 0 && height > 0 ? width * height : 0;
+}
+
+/** Distinct sovereignty handovers between two snapshots, with overlap weights. */
+function eraChanges(before: EraShape[], after: EraShape[]): PolityEraChange[] {
+  const byPair = new Map<string, PolityEraChange>();
+  for (const from of before) {
+    for (const to of after) {
+      if (from.name === to.name || !bboxIntersects(from.bounds, to.bounds)) continue;
+      const area = overlapArea(from.bounds, to.bounds);
+      if (area <= 0) continue;
+      const key = `${from.name}\u0000${to.name}`;
+      const existing = byPair.get(key);
+      if (existing) existing.areaDeg2 += area;
+      else byPair.set(key, { before: from.name, after: to.name, areaDeg2: area });
+    }
+  }
+  return [...byPair.values()].sort(
+    (a, b) => b.areaDeg2 - a.areaDeg2 || a.before.localeCompare(b.before) || a.after.localeCompare(b.after),
+  );
+}
+
+/**
+ * Compare two era snapshots: which polities appeared or vanished, which
+ * territories changed sovereign, and which names changed hands most often
+ * across the supplied history. Bounding-box overlap is a deliberate cheap
+ * approximation of polygon intersection; it is labelled as such in the UI.
+ */
+export function comparePolityEras(
+  before: BoundaryCollection,
+  after: BoundaryCollection,
+  history: BoundaryCollection[] = [before, after],
+): PolityEraDiff {
+  const beforeNames = new Set(before.features.map(polityName).filter(Boolean));
+  const afterNames = new Set(after.features.map(polityName).filter(Boolean));
+  const emerged = [...afterNames].filter((name) => !beforeNames.has(name)).sort();
+  const dissolved = [...beforeNames].filter((name) => !afterNames.has(name)).sort();
+  const retained = [...afterNames].filter((name) => beforeNames.has(name)).sort();
+  const frontier = eraChanges(eraShapes(before), eraShapes(after)).slice(0, 12);
+  const changes = new Map<string, number>();
+  const shapes = history.map(eraShapes);
+  for (let index = 1; index < shapes.length; index += 1) {
+    for (const change of eraChanges(shapes[index - 1], shapes[index])) {
+      changes.set(change.before, (changes.get(change.before) ?? 0) + 1);
+      changes.set(change.after, (changes.get(change.after) ?? 0) + 1);
+    }
+  }
+  const volatile = [...changes.entries()]
+    .map(([name, count]) => ({ name, changes: count }))
+    .sort((a, b) => b.changes - a.changes || a.name.localeCompare(b.name))
+    .slice(0, 8);
+  return {
+    yearA: eraYearOf(before),
+    yearB: eraYearOf(after),
+    emerged,
+    dissolved,
+    retained,
+    frontier,
+    volatile,
+  };
+}
+
 export interface PolityInspection {
   year: number | null;
   polities: string[];
   lineage: LineageStep[];
+  succession: SuccessionStep[];
   precision: BorderPrecision | null;
   place: HistoricalPlace | null;
 }
@@ -252,6 +437,7 @@ export function inspectPolity(options: {
     year: eraYear ?? null,
     polities,
     lineage,
+    succession: polities.length ? successionChain(manifest, polities[0]) : [],
     precision: precisionFor(manifest, polities),
     place: nearestPlace(options.places ?? [], lon, lat),
   };

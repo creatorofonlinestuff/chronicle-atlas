@@ -34,6 +34,8 @@ export interface DeepLinkState {
   severed?: string[];
   /** Shockwave seed case id. */
   shock?: string;
+  /** Optional second shockwave origin, superposed with the first. */
+  shock2?: string;
   /** UI locale; absent means English. */
   lang?: Locale;
   camera?: DeepLinkCamera;
@@ -42,7 +44,7 @@ export interface DeepLinkState {
 const EDGE_TYPES = new Set<string>(CAUSAL_EDGE_TYPES);
 const LOCALE_IDS = new Set<string>(LOCALES);
 const SEVERED_KEY = /^[A-Z_]+:[a-z0-9-]+->[a-z0-9-]+$/;
-const KNOWN_KEYS = ['year', 'a', 'b', 'edges', 'severed', 'shock', 'lang', 'lon', 'lat', 'zoom'] as const;
+const KNOWN_KEYS = ['year', 'a', 'b', 'edges', 'severed', 'shock', 'shock2', 'lang', 'lon', 'lat', 'zoom'] as const;
 
 function finite(value: string | null): number | undefined {
   if (value === null || value.trim() === '') return undefined;
@@ -93,6 +95,8 @@ export function parseDeepLink(search: string, bounds: DeepLinkBounds): DeepLinkS
   }
   const shock = params.get('shock');
   if (shock && bounds.caseIds.has(shock)) state.shock = shock;
+  const shock2 = params.get('shock2');
+  if (state.shock && shock2 && shock2 !== state.shock && bounds.caseIds.has(shock2)) state.shock2 = shock2;
   const lon = clampFloat(params.get('lon'), -180, 180);
   const lat = clampFloat(params.get('lat'), -90, 90);
   const zoom = clampFloat(params.get('zoom'), 0, 18);
@@ -117,6 +121,7 @@ export function encodeDeepLink(state: DeepLinkState): string {
   if (state.lang && state.lang !== DEFAULT_LOCALE) params.set('lang', state.lang);
   if (state.severed?.length) params.set('severed', [...new Set(state.severed)].join(','));
   if (state.shock) params.set('shock', state.shock);
+  if (state.shock && state.shock2 && state.shock2 !== state.shock) params.set('shock2', state.shock2);
   if (state.camera) {
     params.set('lon', String(round(state.camera.lon, 3)));
     params.set('lat', String(round(state.camera.lat, 3)));

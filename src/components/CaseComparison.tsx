@@ -12,7 +12,8 @@ import {
   type CausalEdgeType,
 } from '../lib/causalGraph';
 import { counterfactualDiff, edgeKey, severEdges } from '../lib/counterfactual';
-import { propagateShockwave } from '../lib/shockwave';
+import { propagateMultiShockwave, propagateShockwave } from '../lib/shockwave';
+import { tradeBottleneck } from '../lib/graph/tradeFlow';
 import { askHistorian, type HistorianAnswer } from '../lib/historian';
 import { translate, type Locale } from '../i18n';
 
@@ -30,6 +31,8 @@ interface CaseComparisonProps {
   onSevered?: (keys: string[]) => void;
   shockSeed?: string | null;
   onShockSeed?: (id: string | null) => void;
+  secondShockSeed?: string | null;
+  onSecondShockSeed?: (id: string | null) => void;
   onBack: () => void;
   onFly: (study: CaseStudy) => void;
 }
@@ -76,6 +79,13 @@ export function CaseComparison(props: CaseComparisonProps) {
   const [answer, setAnswer] = useState<HistorianAnswer | null>(null);
   const [busy, setBusy] = useState(false);
   const [localSevered, setLocalSevered] = useState<string[]>(props.severed ?? []);
+  const [localSecondSeed, setLocalSecondSeed] = useState<string | null>(null);
+  // Controlled when App supplies the deep-linked second seed, uncontrolled otherwise.
+  const secondSeed = props.secondShockSeed !== undefined ? props.secondShockSeed : localSecondSeed;
+  const setSecondSeed = (value: string | null) => {
+    setLocalSecondSeed(value);
+    props.onSecondShockSeed?.(value);
+  };
   // Controlled when App supplies the deep-linked state, uncontrolled otherwise.
   const severed = props.severed ?? localSevered;
   const setSevered = (updater: string[] | ((current: string[]) => string[])) => {
@@ -113,6 +123,21 @@ export function CaseComparison(props: CaseComparisonProps) {
   const shock = useMemo(
     () => propagateShockwave(activeGraph, { seeds: [shockSeed], impulse: 1, attenuation: 0.05 }),
     [activeGraph, shockSeed],
+  );
+  const multiShock = useMemo(
+    () =>
+      propagateMultiShockwave(activeGraph, {
+        sources: [
+          { seeds: [shockSeed], impulse: 1 },
+          ...(secondSeed && secondSeed !== shockSeed ? [{ seeds: [secondSeed], impulse: 1 }] : []),
+        ],
+        attenuation: 0.05,
+      }),
+    [activeGraph, shockSeed, secondSeed],
+  );
+  const bottleneck = useMemo(
+    () => tradeBottleneck(activeGraph, a.id, b.id),
+    [activeGraph, a.id, b.id],
   );
   const traceRipple = () => {
     const edges: CausalEdge[] = [];
@@ -371,6 +396,21 @@ export function CaseComparison(props: CaseComparisonProps) {
                 ))}
               </select>
             </label>
+            <label className="shockwave-second-seed">
+              <span>{t('shockwave.secondSeed')}</span>
+              <select
+                value={secondSeed ?? ''}
+                aria-label={t('shockwave.secondSeed')}
+                onChange={(event) => setSecondSeed(event.target.value || null)}
+              >
+                <option value="">—</option>
+                {activeGraph.nodes.map((node) => (
+                  <option key={node.id} value={node.id}>
+                    {node.title}
+                  </option>
+                ))}
+              </select>
+            </label>
           </div>
           <ol className="shockwave-arrivals">
             {shock.arrivals.slice(0, 8).map((arrival) => (
@@ -386,6 +426,22 @@ export function CaseComparison(props: CaseComparisonProps) {
               </li>
             ))}
           </ol>
+          {secondSeed && secondSeed !== shockSeed && (
+            <ol className="shockwave-arrivals shockwave-combined" aria-label={t('shockwave.combined')}>
+              {multiShock.arrivals.slice(0, 5).map((arrival) => (
+                <li key={arrival.id}>
+                  <span className="num shockwave-year">{arrival.year}</span>
+                  <span className="shockwave-path">
+                    {activeGraph.nodes.find((node) => node.id === arrival.id)?.title ?? arrival.id}
+                  </span>
+                  <span className="shockwave-bar" aria-hidden="true">
+                    <i style={{ width: `${Math.min(100, arrival.amplitude * 100)}%` }} />
+                  </span>
+                  <span className="num shockwave-amp">{arrival.amplitude.toFixed(3)}</span>
+                </li>
+              ))}
+            </ol>
+          )}
           <p className="muted small">
             {t('shockwave.amplitude')}: I₀ · Π transmission · e^(−λΔt); severed edges are excluded.
           </p>
@@ -395,6 +451,46 @@ export function CaseComparison(props: CaseComparisonProps) {
             </button>
           )}
         </div>
+
+        {bottleneck.maxFlow > 0 && (
+          <div className="compare-chokepoints" role="group" aria-label={t('shockwave.chokepoints')}>
+            <div className="compare-counterfactual-head">
+              <b>{t('shockwave.chokepoints')}</b>
+              <span className="muted small num">
+                {t('shockwave.bottleneck')}: {bottleneck.bottleneckCapacity.toFixed(2)}
+              </span>
+            </div>
+            <ul className="counterfactual-edges chokepoint-list">
+              {bottleneck.chokepoints
+                .filter((edge) => edge.impact > 0)
+                .slice(0, 3)
+                .map((edge) => {
+                  const cut = severedSet.has(edge.key);
+                  return (
+                    <li key={edge.key}>
+                      <span className="counterfactual-edge-name">
+                        {edge.from} → {edge.to}
+                      </span>
+                      <span className="chip tiny">{edge.type.replaceAll('_', ' ').toLowerCase()}</span>
+                      <span className="num">−{edge.impact.toFixed(2)}</span>
+                      <button
+                        type="button"
+                        className={`chip tiny ${cut ? 'active' : ''}`}
+                        aria-pressed={cut}
+                        onClick={() =>
+                          setSevered((current) =>
+                            cut ? current.filter((entry) => entry !== edge.key) : [...current, edge.key],
+                          )
+                        }
+                      >
+                        {cut ? t('counterfactual.restoreEdge') : t('counterfactual.sever')}
+                      </button>
+                    </li>
+                  );
+                })}
+            </ul>
+          </div>
+        )}
       </section>
 
       <section className="compare-synthesis" aria-label="Synthesis">
@@ -422,6 +518,7 @@ export function CaseComparison(props: CaseComparisonProps) {
         {answer && (
           <div className="case-answer">
             <p>{answer.answer}</p>
+            {answer.enrichment && <p className="muted small">{answer.enrichment}</p>}
             <footer>
               <span
                 className={`case-source-chip ${answer.mode === 'oracle' ? 'live' : 'offline'}`}

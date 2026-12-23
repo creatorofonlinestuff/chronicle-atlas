@@ -346,7 +346,7 @@ select:focus-visible {
   z-index: 15;
   width: min(460px, 46vw);
   padding: 10px 13px;
-  background: rgba(250, 248, 245, 0.93);
+  background: var(--paper);
   border: 1px solid var(--line);
   box-shadow: var(--shadow-soft);
   backdrop-filter: blur(7px);
@@ -364,6 +364,7 @@ select:focus-visible {
 
 .readout-branch .kicker {
   margin: 0;
+  color: var(--ink-soft);
 }
 
 .readout-branch strong {
@@ -390,7 +391,7 @@ select:focus-visible {
   font-size: 9px;
   text-transform: uppercase;
   letter-spacing: 0.04em;
-  color: var(--muted);
+  color: var(--ink-soft);
 }
 
 .readout-metrics b {
@@ -409,7 +410,7 @@ select:focus-visible {
   font-size: 8.5px;
   letter-spacing: 0.06em;
   text-transform: uppercase;
-  color: var(--teal);
+  color: #24505c;
 }
 
 .monsoon-chip::before {
@@ -8050,4 +8051,63 @@ html[dir='rtl'] .polity-lineage li {
 
 html[dir='rtl'] .shockwave-bar i {
   margin-inline-start: auto;
+}
+
+/* ---------- mobile ergonomics: iOS Safari + Android ----------------------- */
+/* Safe-area insets keep drawers above the home indicator; 100dvh tracks the
+   dynamic URL bar instead of the legacy layout viewport. */
+
+@supports (height: 100dvh) {
+  html,
+  body,
+  #root {
+    height: 100dvh;
+  }
+}
+
+@media (max-width: 480px) {
+  .masthead {
+    padding-left: max(10px, env(safe-area-inset-left));
+    padding-right: max(10px, env(safe-area-inset-right));
+  }
+
+  .drawer,
+  .branch-drawer,
+  .studio-drawer,
+  .war-room {
+    left: max(6px, env(safe-area-inset-left));
+    right: max(6px, env(safe-area-inset-right));
+    bottom: calc(96px + env(safe-area-inset-bottom));
+    max-height: min(64dvh, calc(100dvh - 190px));
+    padding-bottom: calc(10px + env(safe-area-inset-bottom));
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .scrubber {
+    padding-bottom: calc(6px + env(safe-area-inset-bottom));
+  }
+
+  .polity-card {
+    inset-inline-end: max(8px, env(safe-area-inset-right));
+    bottom: calc(96px + env(safe-area-inset-bottom));
+    width: min(340px, calc(100% - 16px));
+    max-height: min(52dvh, calc(100dvh - 210px));
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .locale-select {
+    max-width: 30vw;
+  }
+
+  /* 16px prevents iOS Safari from zooming the page when an input is focused. */
+  input[type='search'],
+  input[type='text'],
+  input[type='url'],
+  .text-input,
+  .ui-command-input,
+  .source-search input {
+    font-size: 16px;
+  }
 }

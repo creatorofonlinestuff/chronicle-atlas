@@ -46,6 +46,7 @@ test('inspects a contemporaneous polity and severs a causal edge', async ({ page
   const inspector = page.getByLabel('Polity inspector', { exact: true });
   await expect(inspector).toBeVisible({ timeout: 20_000 });
   await expect(inspector.getByText(/Border precision/)).toBeVisible();
+  await expect(inspector.getByText('Succession')).toBeVisible();
   await inspector.getByRole('button', { name: 'Close polity inspector' }).click();
   await expect(inspector).toBeHidden();
 

@@ -99,6 +99,134 @@ export function propagateShockwave(graph: CausalGraph, options: ShockwaveOptions
   return { arrivals, byId: best, originYear };
 }
 
+/**
+ * Saturating superposition of independent shock amplitudes:
+ * A_net = 1 - prod(1 - A_k). Inputs are clamped to [0, 1] so the combined
+ * amplitude can never exceed certainty (1.0), while two half-strength shocks
+ * interfere to 0.75 rather than merely adding.
+ */
+export function combineAmplitudes(amplitudes: readonly number[]): number {
+  let remaining = 1;
+  for (const value of amplitudes) {
+    const clamped = Number.isFinite(value) ? Math.min(1, Math.max(0, value)) : 0;
+    remaining *= 1 - clamped;
+  }
+  return 1 - remaining;
+}
+
+export interface ShockwaveSource {
+  seeds: readonly string[];
+  impulse: number;
+  /** Overrides the top-level attenuation for this source. */
+  attenuation?: number;
+  transmission?: Partial<Record<CausalEdgeType, number>>;
+  /**
+   * Staggered launch: the source waits this many years, losing
+   * exp(-lambda * delayYears) amplitude before it propagates.
+   */
+  delayYears?: number;
+}
+
+export interface MultiShockwaveOptions {
+  sources: readonly ShockwaveSource[];
+  attenuation: number;
+  transmission?: Partial<Record<CausalEdgeType, number>>;
+  maxYears?: number;
+}
+
+export interface MultiShockwaveArrival {
+  id: string;
+  year: number;
+  /** Saturating superposition of every source's contribution. */
+  amplitude: number;
+  /** Per-source amplitude, in source order; 0 means the source missed it. */
+  contributions: number[];
+  /** Dominant causal path from the primary source, inclusive. */
+  path: string[];
+  /** Index of the strongest contributing source. */
+  primary: number;
+  /** Other contributing sources, strongest first. */
+  secondary: number[];
+}
+
+export interface MultiShockwaveResult {
+  arrivals: MultiShockwaveArrival[];
+  byId: Map<string, MultiShockwaveArrival>;
+  originYear: number | null;
+}
+
+/**
+ * Correlated multi-origin shockwaves. Each source propagates independently
+ * with its own attenuation / transmission / delay, then arrivals at the same
+ * event interfere through the saturating superposition above. The primary
+ * path is the strongest contribution; ties keep the earliest source index.
+ */
+export function propagateMultiShockwave(
+  graph: CausalGraph,
+  options: MultiShockwaveOptions,
+): MultiShockwaveResult {
+  const contributionsById = new Map<string, number[]>();
+  const paths: (ShockwaveArrival | undefined)[][] = [];
+  let originYear: number | null = null;
+  options.sources.forEach((source, sourceIndex) => {
+    const lambda = Number.isFinite(source.attenuation ?? options.attenuation)
+      ? Math.max(0, source.attenuation ?? options.attenuation)
+      : 0;
+    const delay = Number.isFinite(source.delayYears) ? Math.max(0, source.delayYears ?? 0) : 0;
+    const delayFactor = Math.exp(-lambda * delay);
+    const result = propagateShockwave(graph, {
+      seeds: source.seeds,
+      impulse: source.impulse,
+      attenuation: lambda,
+      transmission: source.transmission ?? options.transmission,
+      maxYears: options.maxYears,
+    });
+    if (result.originYear !== null) {
+      originYear = originYear === null ? result.originYear : Math.min(originYear, result.originYear);
+    }
+    const bySource: (ShockwaveArrival | undefined)[] = [];
+    for (const arrival of result.arrivals) {
+      const scaled = arrival.amplitude * delayFactor;
+      if (!Number.isFinite(scaled) || scaled <= FLOOR) continue;
+      bySource.push({ ...arrival, amplitude: scaled });
+      const contributions = contributionsById.get(arrival.id) ?? [];
+      while (contributions.length < sourceIndex) contributions.push(0);
+      contributions[sourceIndex] = scaled;
+      contributionsById.set(arrival.id, contributions);
+    }
+    paths.push(bySource);
+  });
+  const nodeYear = new Map(graph.nodes.map((node) => [node.id, node.year]));
+  const byId = new Map<string, MultiShockwaveArrival>();
+  for (const [id, contributions] of contributionsById) {
+    while (contributions.length < options.sources.length) contributions.push(0);
+    const amplitude = combineAmplitudes(contributions);
+    let primary = -1;
+    for (let index = 0; index < contributions.length; index += 1) {
+      if (contributions[index] <= FLOOR) continue;
+      if (primary < 0 || contributions[index] > contributions[primary] + 1e-12) primary = index;
+    }
+    if (primary < 0) continue;
+    const secondary = contributions
+      .map((value, index) => ({ value, index }))
+      .filter((entry) => entry.index !== primary && entry.value > FLOOR)
+      .sort((a, b) => b.value - a.value || a.index - b.index)
+      .map((entry) => entry.index);
+    const path = paths[primary].find((arrival) => arrival?.id === id)?.path ?? [id];
+    byId.set(id, {
+      id,
+      year: nodeYear.get(id) ?? 0,
+      amplitude,
+      contributions: [...contributions],
+      path,
+      primary,
+      secondary,
+    });
+  }
+  const arrivals = [...byId.values()].sort((a, b) => a.year - b.year || a.id.localeCompare(b.id));
+  return { arrivals, byId, originYear };
+}
+
 /** Same propagation restricted to the graph left after counterfactual severing. */
 export function propagateAfterSevering(
   graph: CausalGraph,

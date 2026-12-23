@@ -18,10 +18,13 @@ import type { BoundaryCollection } from '../lib/historicalBoundaries';
 import type { HistoricalPlace } from '../lib/historicalPlaces';
 import {
   BORDER_PRECISION_LABEL,
+  comparePolityEras,
   inspectPolity,
   loadPolityManifest,
+  type PolityEraDiff,
   type PolityInspection,
 } from '../map/polityLayer';
+import { loadEraBoundaries } from '../lib/eraBoundaries';
 import { bboxForHubs, voronoiGeoJSON, weightedVoronoi } from '../sim/voronoi';
 import {
   entropyHeatmapFeatures,
@@ -147,7 +150,9 @@ export function MapWorkspace(props: MapWorkspaceProps) {
   });
   const [mapReady, setMapReady] = useState(false);
   const [frozenMap, setFrozenMap] = useState<string | null>(null);
-  const [polityCard, setPolityCard] = useState<(PolityInspection & { lon: number; lat: number }) | null>(null);
+  const [polityCard, setPolityCard] = useState<
+    (PolityInspection & { lon: number; lat: number; eraDiff?: PolityEraDiff | null }) | null
+  >(null);
   const callbacks = useRef({
     onHubClick: props.onHubClick,
     onDecisionClick: props.onDecisionClick,
@@ -280,6 +285,20 @@ export function MapWorkspace(props: MapWorkspaceProps) {
           ...inspectPolity({ collection, manifest, places: callbacks.current.historicalPlaces, lon: lng, lat }),
           lon: lng,
           lat,
+          eraDiff: null,
+        });
+        const eraYear = collection.features
+          .map((feature) => feature.properties.eraYear)
+          .find((value): value is number => typeof value === 'number' && Number.isFinite(value));
+        if (eraYear === undefined) return;
+        // Compare against the previous compiled era on demand; the parsed
+        // snapshot is LRU-cached, so scrubbing back costs no second fetch.
+        void loadEraBoundaries({ year: eraYear - 100 }).then((previous) => {
+          if (!previous || previous.era.year === eraYear) return;
+          const eraDiff = comparePolityEras(previous.collection, collection);
+          setPolityCard((current) =>
+            current && current.lon === lng && current.lat === lat ? { ...current, eraDiff } : current,
+          );
         });
       });
     });
@@ -826,6 +845,52 @@ export function MapWorkspace(props: MapWorkspaceProps) {
               ))}
             </ul>
           )}
+          {polityCard.succession.length > 0 && (
+            <div className="polity-succession-block">
+              <p className="polity-section-label">{t('polity.succession')}</p>
+              <ol className="polity-succession">
+                {polityCard.succession.map((step) => (
+                  <li key={`${step.relation}:${step.name}`} className={step.relation === 'current' ? 'current' : ''}>
+                    <span className="polity-relation">
+                      {step.relation === 'predecessor'
+                        ? t('polity.predecessor')
+                        : step.relation === 'successor'
+                          ? t('polity.successor')
+                          : t('polity.current')}
+                    </span>
+                    <strong>{step.name}</strong>
+                    <span className="num">
+                      {step.firstYear}–{step.lastYear}
+                    </span>
+                  </li>
+                ))}
+              </ol>
+            </div>
+          )}
+          {polityCard.eraDiff &&
+            (polityCard.eraDiff.emerged.length > 0 ||
+              polityCard.eraDiff.dissolved.length > 0 ||
+              polityCard.eraDiff.frontier.length > 0) && (
+              <div className="polity-era-diff">
+                <p className="polity-section-label">
+                  {t('polity.borderChanges')} · {polityCard.eraDiff.yearA} → {polityCard.eraDiff.yearB}
+                </p>
+                <p className="muted small">
+                  {t('polity.emerged')}: {polityCard.eraDiff.emerged.slice(0, 4).join(' · ') || '—'}
+                  {' · '}
+                  {t('polity.dissolved')}: {polityCard.eraDiff.dissolved.slice(0, 4).join(' · ') || '—'}
+                </p>
+                {polityCard.eraDiff.frontier.length > 0 && (
+                  <p className="muted small">
+                    {t('polity.frontier')}:{' '}
+                    {polityCard.eraDiff.frontier
+                      .slice(0, 3)
+                      .map((change) => `${change.before} → ${change.after}`)
+                      .join(' · ')}
+                  </p>
+                )}
+              </div>
+            )}
           <footer className="polity-card-foot">
             {polityCard.precision && (
               <span>

@@ -1,17 +1,21 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
+  bridgeInputFrom,
   CircuitBreakers,
   constantTimeEqual,
+  enrichArchiveAnswer,
   estimateTokens,
   extractJson,
   inspectAnswer,
   invertedCausalClaims,
+  normalizeYearClaims,
   oracleHeaders,
   probeAuthorized,
   probeTokenBudget,
   providerAdapters,
   providerRequest,
   providerText,
+  repairCitations,
   requestProvider,
   retryDelayMs,
   shouldRetry,
@@ -231,6 +235,84 @@ describe('strict grounding', () => {
     ]);
     expect(invertedCausalClaims('plassey triggered partition-1947', edges)).toEqual([]);
     expect(invertedCausalClaims('[CS:partition-1947] TRIGGERED [CS:plassey]', [])).toEqual([]);
+  });
+
+  it('auto-repairs citation formatting drift before pruning', () => {
+    expect(repairCitations('[CS: Plassey ]', ['plassey'])).toEqual({
+      answer: '[CS:plassey]',
+      repaired: ['plassey'],
+    });
+    expect(repairCitations('[cs:partition_1947]', ['partition-1947']).answer).toBe(
+      '[CS:partition-1947]',
+    );
+    expect(repairCitations('[CS：Muziris Trade]', ['muziris-trade']).answer).toBe(
+      '[CS:muziris-trade]',
+    );
+    // A citation that cannot be resolved is left for the strict grounder.
+    expect(repairCitations('[CS:atlantis]', ['plassey'])).toEqual({
+      answer: '[CS:atlantis]',
+      repaired: [],
+    });
+    const drifted =
+      'The trade network shifted after 1757 [CS: Plassey ], which reshaped Bengal.';
+    expect(inspectAnswer({ answer: drifted }, context, ['plassey'])).toMatchObject({
+      answer: 'The trade network shifted after 1757 [CS:plassey], which reshaped Bengal.',
+      repaired: ['plassey'],
+    });
+  });
+
+  it('normalises year ranges but still rejects year zero and unattested years', () => {
+    expect(normalizeYearClaims('between 1947–1757 and 1,600 CE')).toBe('between 1757 1947 and 1600 CE');
+    expect(ungroundedYears('The span 1757–1947 is attested.', context)).toEqual([]);
+    expect(ungroundedYears('The span 1757–1492 is attested.', context)).toEqual(['1492']);
+    expect(ungroundedYears('In 0 CE the company won.', context)).toEqual(['0 CE']);
+    expect(ungroundedYears('The year 0 boundary is invalid.', context)).toEqual(['year 0']);
+    // A repaired citation does not excuse an inverted causal direction.
+    expect(
+      inspectAnswer(
+        { answer: '[CS: Partition-1947 ] TRIGGERED [CS:Plassey] according to this reading.' },
+        context,
+        ['plassey', 'partition-1947'],
+        { causalEdges: [{ from: 'plassey', to: 'partition-1947' }] },
+      ).reason,
+    ).toContain('inverted causal direction');
+  });
+
+  it('enriches the archive fallback deterministically from validated local data', () => {
+    const enrichment = enrichArchiveAnswer({
+      from: 'plassey',
+      to: 'partition-1947',
+      bridges: [{ path: ['plassey', 'partition-1947'], type: 'SUZERAINTY_SHIFT' }],
+      bottleneck: 0.8,
+      chokepoints: ['TRADE_LINKED:zhang-qian->kushan-gandhara'],
+      shockwave: [{ id: 'plassey', year: 1757, amplitude: 1 }],
+    });
+    expect(enrichment).toBe(
+      'Bridge plassey → partition-1947. Causal path: plassey → partition-1947 (SUZERAINTY_SHIFT). Trade bottleneck: 0.80. Choke points: TRADE_LINKED:zhang-qian->kushan-gandhara. Shockwave arrivals: plassey 1757 (1.00).',
+    );
+    expect(
+      enrichArchiveAnswer({
+        from: 'bad id!',
+        bridges: [{ path: ['only-one'] }],
+        chokepoints: ['not a key'],
+        shockwave: [{ id: 'ok', year: Number.NaN, amplitude: 1 }],
+      }),
+    ).toBeNull();
+    const parsed = bridgeInputFrom({
+      bridge: { from: 'a', to: 'b', paths: [{ path: ['a', 'b'], type: 'TRIGGERED' }, { path: ['x'] }] },
+      bottleneck: 2,
+      chokepoints: ['TRIGGERED:a->b', 42],
+      shockwave: [{ id: 'a', year: 10, amplitude: 0.5 }, { id: 'b', year: 'x' }],
+    });
+    expect(parsed).toEqual({
+      from: 'a',
+      to: 'b',
+      bridges: [{ path: ['a', 'b'], type: 'TRIGGERED' }],
+      bottleneck: 2,
+      chokepoints: ['TRIGGERED:a->b'],
+      shockwave: [{ id: 'a', year: 10, amplitude: 0.5 }],
+    });
+    expect(enrichArchiveAnswer(bridgeInputFrom({}))).toBeNull();
   });
 
   it('accepts only substantive, cited, grounded, correctly directed answers', () => {

@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import type { CausalGraph } from './causalGraph';
-import { propagateAfterSevering, propagateShockwave } from './shockwave';
+import {
+  combineAmplitudes,
+  propagateAfterSevering,
+  propagateMultiShockwave,
+  propagateShockwave,
+} from './shockwave';
 
 const graph: CausalGraph = {
   nodes: [
@@ -84,5 +89,77 @@ describe('damped temporal shockwave', () => {
   it('is deterministic across repeated runs', () => {
     const options = { seeds: ['a'], impulse: 2, attenuation: 0.1 } as const;
     expect(propagateShockwave(graph, options)).toEqual(propagateShockwave(graph, options));
+  });
+});
+
+describe('multi-origin shockwave superposition', () => {
+  it('combines amplitudes with saturating interference', () => {
+    expect(combineAmplitudes([])).toBe(0);
+    expect(combineAmplitudes([0.5])).toBeCloseTo(0.5, 12);
+    expect(combineAmplitudes([0.5, 0.5])).toBeCloseTo(0.75, 12);
+    expect(combineAmplitudes([0.5, 0.6, 0.2])).toBeCloseTo(1 - 0.5 * 0.4 * 0.8, 12);
+    // Certainty absorbs everything and the result never exceeds 1.
+    expect(combineAmplitudes([1, 0.4])).toBe(1);
+    expect(combineAmplitudes([1.7, -2, Number.NaN])).toBe(1);
+    expect(combineAmplitudes([0.9, 0.9, 0.9])).toBeLessThan(1);
+  });
+
+  it('tracks the primary and secondary contributing sources', () => {
+    const result = propagateMultiShockwave(graph, {
+      sources: [
+        { seeds: ['a'], impulse: 1 },
+        { seeds: ['d'], impulse: 1 },
+      ],
+      attenuation: 0,
+    });
+    const e = result.byId.get('e');
+    expect(e?.contributions[0]).toBeCloseTo(0.8, 12);
+    expect(e?.contributions[1]).toBeCloseTo(1, 12);
+    expect(e?.primary).toBe(1);
+    expect(e?.secondary).toEqual([0]);
+    expect(e?.path).toEqual(['d', 'e']);
+    expect(e?.amplitude).toBe(1);
+    const c = result.byId.get('c');
+    expect(c?.primary).toBe(0);
+    expect(c?.secondary).toEqual([]);
+  });
+
+  it('attenuates staggered sources by exp(-lambda * delay)', () => {
+    const onTime = propagateMultiShockwave(graph, {
+      sources: [{ seeds: ['a'], impulse: 1 }],
+      attenuation: 0.05,
+    });
+    const delayed = propagateMultiShockwave(graph, {
+      sources: [{ seeds: ['a'], impulse: 1, delayYears: 10 }],
+      attenuation: 0.05,
+    });
+    const factor = Math.exp(-0.05 * 10);
+    expect(delayed.byId.get('b')?.amplitude).toBeCloseTo((onTime.byId.get('b')?.amplitude ?? 0) * factor, 12);
+    expect(delayed.byId.get('a')?.amplitude).toBeCloseTo(factor, 12);
+  });
+
+  it('respects severing, unknown seeds and repeated runs', () => {
+    const options = {
+      sources: [
+        { seeds: ['a'], impulse: 1 },
+        { seeds: ['d'], impulse: 1 },
+      ],
+      attenuation: 0,
+    } as const;
+    expect(propagateMultiShockwave(graph, options)).toEqual(propagateMultiShockwave(graph, options));
+    expect(propagateMultiShockwave(graph, options).byId.get('e')?.contributions[0]).toBeCloseTo(0.8, 12);
+    const severed = propagateMultiShockwave(
+      {
+        nodes: graph.nodes,
+        edges: graph.edges.filter((edge) => !(edge.from === 'b' && edge.to === 'c')),
+      },
+      options,
+    );
+    // The a-source must reroute through the weaker b -> d trade edge.
+    expect(severed.byId.get('e')?.contributions[0]).toBeCloseTo(0.5, 12);
+    expect(severed.byId.get('e')?.primary).toBe(1);
+    expect(
+      propagateMultiShockwave(graph, { sources: [{ seeds: ['missing'], impulse: 1 }], attenuation: 0 }).arrivals,
+    ).toEqual([]);
   });
 });

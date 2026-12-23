@@ -9,7 +9,8 @@ import {
   reachableIds,
   weightedShortestPath,
 } from './timelineKernel';
-import { propagateShockwave } from './shockwave';
+import { propagateMultiShockwave, propagateShockwave } from './shockwave';
+import { tradeBottleneck } from './graph/tradeFlow';
 import type { CausalEdgeType, CausalGraph } from './causalGraph';
 import { clusterLanes, eventsInRange, intervalsInRange } from './wasmTimeline';
 
@@ -139,6 +140,82 @@ describe('shared cross-language timeline fixture (TypeScript)', () => {
       expect(Math.abs((actual?.amplitude ?? 0) - expected.amplitude)).toBeLessThanOrEqual(shock.tolerance);
       expect(actual?.year).toBe(expected.year);
       expect(actual?.path).toEqual(expected.path);
+    }
+  });
+
+  it('matches the multi-origin shockwave superposition fixture', () => {
+    const shock = fixture.shockwave;
+    const multi = fixture.multi_shockwave;
+    const graph: CausalGraph = {
+      nodes: shock.nodes.map((node) => ({
+        id: node.id,
+        title: node.id,
+        year: node.year,
+        region: 'fixture',
+        span: [node.year, node.year],
+      })),
+      edges: shock.edges.map((edge) => ({
+        from: edge.from,
+        to: edge.to,
+        type: edge.type as CausalEdgeType,
+        rationale: 'fixture',
+        evidence: 'dossier',
+      })),
+    };
+    const result = propagateMultiShockwave(graph, {
+      sources: multi.sources,
+      attenuation: multi.attenuation,
+      transmission: shock.transmission,
+    });
+    for (const expected of multi.expected) {
+      const actual = result.byId.get(expected.id);
+      expect(actual, expected.id).toBeDefined();
+      expect(Math.abs((actual?.amplitude ?? 0) - expected.amplitude)).toBeLessThanOrEqual(multi.tolerance);
+      actual?.contributions.forEach((value, index) => {
+        expect(Math.abs(value - expected.contributions[index])).toBeLessThanOrEqual(multi.tolerance);
+      });
+      expect(actual?.primary).toBe(expected.primary);
+      expect(actual?.secondary).toEqual(expected.secondary);
+      expect(actual?.path).toEqual(expected.path);
+    }
+  });
+
+  it('matches the trade bottleneck flow fixture', () => {
+    const trade = fixture.trade_flow;
+    const graph: CausalGraph = {
+      nodes: trade.nodes.map((id, index) => ({
+        id,
+        title: id,
+        year: index * 10,
+        region: 'fixture',
+        span: [index * 10, index * 10],
+      })),
+      edges: trade.edges.map((edge) => ({
+        from: edge.from,
+        to: edge.to,
+        type: edge.type as CausalEdgeType,
+        rationale: 'fixture',
+        evidence: 'dossier',
+      })),
+    };
+    const result = tradeBottleneck(graph, trade.from, trade.to, { capacity: trade.capacity });
+    expect(Math.abs(result.maxFlow - trade.expected_max_flow)).toBeLessThanOrEqual(trade.tolerance);
+    expect(Math.abs(result.minCutCapacity - trade.expected_min_cut_capacity)).toBeLessThanOrEqual(
+      trade.tolerance,
+    );
+    expect(Math.abs(result.bottleneckCapacity - trade.expected_bottleneck_capacity)).toBeLessThanOrEqual(
+      trade.tolerance,
+    );
+    expect(
+      result.chokepoints
+        .filter((edge) => edge.minCut)
+        .map((edge) => edge.key)
+        .sort(),
+    ).toEqual([...trade.expected_min_cut_keys].sort());
+    for (const [key, impact] of Object.entries(trade.expected_impacts)) {
+      const edge = result.chokepoints.find((entry) => entry.key === key);
+      expect(edge, key).toBeDefined();
+      expect(Math.abs((edge?.impact ?? 0) - impact)).toBeLessThanOrEqual(trade.tolerance);
     }
   });
 

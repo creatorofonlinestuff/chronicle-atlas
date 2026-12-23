@@ -52,6 +52,8 @@ interface CaseStudiesSheetProps {
   onSevered?: (keys: string[]) => void;
   shockSeed?: string | null;
   onShockSeed?: (id: string | null) => void;
+  secondShockSeed?: string | null;
+  onSecondShockSeed?: (id: string | null) => void;
   onEdgeTypes?: (types: CausalEdgeType[]) => void;
   onComparePair?: (pair: [string, string] | null) => void;
   onTrace?: (edges: CausalEdge[], mode?: 'causal' | 'broken') => void;
@@ -451,6 +453,8 @@ export function CaseStudiesSheet(props: CaseStudiesSheetProps) {
                 onSevered={props.onSevered}
                 shockSeed={props.shockSeed}
                 onShockSeed={props.onShockSeed}
+                secondShockSeed={props.secondShockSeed}
+                onSecondShockSeed={props.onSecondShockSeed}
                 onPairChange={props.onComparePair}
                 onTrace={props.onTrace}
                 onBack={() => {

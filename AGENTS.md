@@ -79,7 +79,20 @@ Verify locally first with `npm run build; npm run preview` (http://localhost:417
 
 ## Current test tallies
 
-Vitest 686, pytest 88, Go 42, Rust 20. Playwright E2E 12 (`npm run test:e2e`).
+Vitest 703, pytest 89, Go 42, Rust 20. Playwright E2E 18 (`npm run test:e2e`).
+
+## Phase 7 additions
+
+- **Multi-origin shockwave superposition** (`src/lib/shockwave.ts::propagateMultiShockwave`) - independent sources propagate with their own attenuation, transmission and staggered delay, then interfere via the saturating rule `A_net = 1 - Π(1 - clamp(A_k, 0, 1))`. Each arrival records its per-source contributions, dominant path, primary source and ranked secondary sources. Mirrored in `rust-timeline/src/lib.rs` (`propagate_multi_shockwave`), Python and Go against the extended `multi_shockwave` fixture (<= 1e-9).
+- **Trade/treaty bottleneck flow** (`src/lib/graph/tradeFlow.ts`) - undirected capacitated projection of TRADE_LINKED and SUZERAINTY_SHIFT edges; Dinic max flow recovers the minimum cut, every edge is priced by the flow lost when severed, and a deterministic widest path gives the single best route. The comparison view lists the strongest choke points with the same sever/restore controls used by the counterfactual lens. Parity checked in all four runtimes against the `trade_flow` fixture.
+- **Second shockwave origin in deep links** (`src/lib/deepLink.ts`) - `?shock2=` round-trips beside `?shock=`, validated against known case ids and dropped when equal to the primary or when no primary exists.
+- **Sovereign border volatility** (`src/map/polityLayer.ts::comparePolityEras`) - runtime diff of two LRU-cached era snapshots into emerged, dissolved and retained polities plus bounding-box frontier overlaps and a repeated-handover ranking across a longer era history. The map inspector compares against the previous compiled era on demand and shows the diff.
+- **Chronological succession chain** (`successionChain`) - predecessor -> current -> successor steps from lineage edges, suzerains and partOf links, rendered in the polity inspector with localized relation labels.
+- **Oracle citation auto-repair** (`api/case-oracle.ts::repairCitations`) - case, whitespace, underscore, full-width colon and punctuation drift are normalised into canonical `[CS:id]` before pruning; year ranges are reordered and comma-grouped era years expanded, while year zero, unattested years and inverted TRIGGERED directions remain hard rejections.
+- **Deterministic archive enrichment** (`enrichArchiveAnswer`) - when providers time out or the source is `archive`, the response carries a bounded, validated summary of bridge paths, trade bottleneck, choke points and shockwave arrivals computed from the local graph; the client sends those exact metrics with the oracle request.
+- **Mobile ergonomics** (`src/styles.css`) - `100dvh`, `env(safe-area-inset-*)` and a 480 px breakpoint keep drawers, the polity card and the scrubber clear of the iOS home indicator and Android navigation bars; search and deep-link inputs are 16 px so iOS Safari never zooms on focus.
+- **Permanent E2E coverage** (`e2e/phase7-superposition-and-bottleneck.spec.ts`) - two-origin superposition, severing a trade choke point, `?severed=&shock=&shock2=&lang=` round-trip, plus the 5-locale x 3-viewport (1440x900, 390x844, 360x800) Axe and zero-overflow matrix.
+- **Worker-safe test runs** - full Vitest suites run with `--maxWorkers=2` on shared desktops so parallel jsdom workers never starve the machine.
 
 ## Phase 6 additions
 

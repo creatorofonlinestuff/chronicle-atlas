@@ -123,6 +123,41 @@ type kernelFixture struct {
 			Path      []string `json:"path"`
 		} `json:"expected"`
 	} `json:"shockwave"`
+	MultiShockwave struct {
+		Sources []struct {
+			Seeds       []string `json:"seeds"`
+			Impulse     float64  `json:"impulse"`
+			Attenuation float64  `json:"attenuation"`
+			DelayYears  float64  `json:"delayYears"`
+		} `json:"sources"`
+		Attenuation float64 `json:"attenuation"`
+		Tolerance   float64 `json:"tolerance"`
+		Expected    []struct {
+			ID            string    `json:"id"`
+			Contributions []float64 `json:"contributions"`
+			Amplitude     float64   `json:"amplitude"`
+			Primary       int       `json:"primary"`
+			Secondary     []int     `json:"secondary"`
+			Path          []string  `json:"path"`
+		} `json:"expected"`
+	} `json:"multi_shockwave"`
+	TradeFlow struct {
+		Nodes []string `json:"nodes"`
+		Edges []struct {
+			From string `json:"from"`
+			To   string `json:"to"`
+			Type string `json:"type"`
+		} `json:"edges"`
+		Capacity                   map[string]float64 `json:"capacity"`
+		From                       string             `json:"from"`
+		To                         string             `json:"to"`
+		Tolerance                  float64            `json:"tolerance"`
+		ExpectedMaxFlow            float64            `json:"expected_max_flow"`
+		ExpectedMinCutCapacity     float64            `json:"expected_min_cut_capacity"`
+		ExpectedMinCutKeys         []string           `json:"expected_min_cut_keys"`
+		ExpectedBottleneckCapacity float64            `json:"expected_bottleneck_capacity"`
+		ExpectedImpacts            map[string]float64 `json:"expected_impacts"`
+	} `json:"trade_flow"`
 }
 
 func eventsInRange(events []float64, start, end float64) []uint32 {
@@ -535,6 +570,243 @@ func propagateShockwave(years []float64, edges []shockEdge, seeds []int, impulse
 	return arrivals
 }
 
+func combineAmplitudes(values []float64) float64 {
+	remaining := 1.0
+	for _, value := range values {
+		clamped := 0.0
+		if !math.IsNaN(value) && !math.IsInf(value, 0) {
+			clamped = math.Min(1, math.Max(0, value))
+		}
+		remaining *= 1 - clamped
+	}
+	return 1 - remaining
+}
+
+type shockSource struct {
+	seeds       []int
+	impulse     float64
+	attenuation float64
+	delayYears  float64
+}
+
+type multiShockArrival struct {
+	id            int
+	year          float64
+	amplitude     float64
+	contributions []float64
+	path          []int
+	primary       int
+	secondary     []int
+}
+
+func propagateMultiShockwave(years []float64, edges []shockEdge, sources []shockSource, attenuation float64) []multiShockArrival {
+	contributions := make([][]float64, len(years))
+	for node := range contributions {
+		contributions[node] = make([]float64, len(sources))
+	}
+	paths := make([][][]int, len(sources))
+	for source := range paths {
+		paths[source] = make([][]int, len(years))
+	}
+	for sourceIndex, source := range sources {
+		lambda := attenuation
+		if source.attenuation != 0 {
+			lambda = source.attenuation
+		}
+		delay := math.Max(0, source.delayYears)
+		factor := math.Exp(-lambda * delay)
+		for _, arrival := range propagateShockwave(years, edges, source.seeds, source.impulse, lambda) {
+			scaled := arrival.amplitude * factor
+			if math.IsNaN(scaled) || math.IsInf(scaled, 0) || scaled <= 1e-9 {
+				continue
+			}
+			contributions[arrival.id][sourceIndex] = scaled
+			paths[sourceIndex][arrival.id] = arrival.path
+		}
+	}
+	out := []multiShockArrival{}
+	for node, values := range contributions {
+		any := false
+		for _, value := range values {
+			if value > 1e-9 {
+				any = true
+			}
+		}
+		if !any {
+			continue
+		}
+		primary := 0
+		for index, value := range values {
+			if value <= 1e-9 {
+				continue
+			}
+			if values[primary] <= 1e-9 || value > values[primary]+1e-12 {
+				primary = index
+			}
+		}
+		secondary := []int{}
+		for index, value := range values {
+			if index != primary && value > 1e-9 {
+				secondary = append(secondary, index)
+			}
+		}
+		sort.Slice(secondary, func(i, j int) bool {
+			if values[secondary[i]] != values[secondary[j]] {
+				return values[secondary[i]] > values[secondary[j]]
+			}
+			return secondary[i] < secondary[j]
+		})
+		path := paths[primary][node]
+		if path == nil {
+			path = []int{node}
+		}
+		out = append(out, multiShockArrival{
+			id:            node,
+			year:          years[node],
+			amplitude:     combineAmplitudes(values),
+			contributions: append([]float64{}, values...),
+			path:          path,
+			primary:       primary,
+			secondary:     secondary,
+		})
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].year != out[j].year {
+			return out[i].year < out[j].year
+		}
+		return out[i].id < out[j].id
+	})
+	return out
+}
+
+type flowEdge struct {
+	to, rev  int
+	capacity float64
+}
+
+type capacityEdge struct {
+	from, to int
+	capacity float64
+}
+
+func dinicMaxFlow(nodeCount int, edges []capacityEdge, source, sink int) (float64, []int) {
+	graph := make([][]flowEdge, nodeCount)
+	for _, edge := range edges {
+		graph[edge.from] = append(graph[edge.from], flowEdge{to: edge.to, rev: len(graph[edge.to]), capacity: edge.capacity})
+		graph[edge.to] = append(graph[edge.to], flowEdge{to: edge.from, rev: len(graph[edge.from]) - 1, capacity: 0})
+	}
+	flow := 0.0
+	for {
+		level := make([]int, nodeCount)
+		for i := range level {
+			level[i] = -1
+		}
+		level[source] = 0
+		queue := []int{source}
+		for head := 0; head < len(queue); head++ {
+			node := queue[head]
+			for _, edge := range graph[node] {
+				if edge.capacity > 1e-12 && level[edge.to] < 0 {
+					level[edge.to] = level[node] + 1
+					queue = append(queue, edge.to)
+				}
+			}
+		}
+		if level[sink] < 0 {
+			break
+		}
+		cursor := make([]int, nodeCount)
+		var dfs func(node int, pushed float64) float64
+		dfs = func(node int, pushed float64) float64 {
+			if node == sink {
+				return pushed
+			}
+			for cursor[node] < len(graph[node]) {
+				index := cursor[node]
+				to := graph[node][index].to
+				capacity := graph[node][index].capacity
+				rev := graph[node][index].rev
+				if capacity > 1e-12 && level[to] == level[node]+1 {
+					sent := dfs(to, math.Min(pushed, capacity))
+					if sent > 1e-12 {
+						graph[node][index].capacity -= sent
+						graph[to][rev].capacity += sent
+						return sent
+					}
+				}
+				cursor[node]++
+			}
+			return 0
+		}
+		for {
+			sent := dfs(source, math.Inf(1))
+			if sent <= 1e-12 {
+				break
+			}
+			flow += sent
+		}
+	}
+	seen := make([]bool, nodeCount)
+	seen[source] = true
+	queue := []int{source}
+	for head := 0; head < len(queue); head++ {
+		node := queue[head]
+		for _, edge := range graph[node] {
+			if edge.capacity > 1e-12 && !seen[edge.to] {
+				seen[edge.to] = true
+				queue = append(queue, edge.to)
+			}
+		}
+	}
+	minCut := []int{}
+	for index, edge := range edges {
+		if seen[edge.from] && !seen[edge.to] && edge.capacity > 0 {
+			minCut = append(minCut, index)
+		}
+	}
+	return flow, minCut
+}
+
+func widestPathCapacity(nodeCount int, edges []capacityEdge, source, sink int) float64 {
+	if source == sink {
+		return math.Inf(1)
+	}
+	type neighbor struct {
+		to       int
+		capacity float64
+	}
+	adjacency := make([][]neighbor, nodeCount)
+	for _, edge := range edges {
+		adjacency[edge.from] = append(adjacency[edge.from], neighbor{to: edge.to, capacity: edge.capacity})
+		adjacency[edge.to] = append(adjacency[edge.to], neighbor{to: edge.from, capacity: edge.capacity})
+	}
+	best := make([]float64, nodeCount)
+	settled := make([]bool, nodeCount)
+	best[source] = math.Inf(1)
+	for round := 0; round < nodeCount; round++ {
+		current := -1
+		for node := 0; node < nodeCount; node++ {
+			if settled[node] || best[node] <= 0 {
+				continue
+			}
+			if current < 0 || best[node] > best[current]+1e-12 {
+				current = node
+			}
+		}
+		if current < 0 || current == sink {
+			break
+		}
+		settled[current] = true
+		for _, next := range adjacency[current] {
+			candidate := math.Min(best[current], next.capacity)
+			if candidate > best[next.to]+1e-12 {
+				best[next.to] = candidate
+			}
+		}
+	}
+	return best[sink]
+}
+
 func TestSharedCrossLanguageFixture(t *testing.T) {
 	raw, err := os.ReadFile("../tests/fixtures/timeline_kernel.json")
 	if err != nil {
@@ -717,6 +989,140 @@ func TestSharedKernelExtensions(t *testing.T) {
 		}
 		if !slices.Equal(actual.path, expectedPath) {
 			t.Fatalf("shock path %q: got %v want %v", expected.ID, actual.path, expectedPath)
+		}
+	}
+	shockIndex := func(name string) int {
+		for position, node := range shock.Nodes {
+			if node.ID == name {
+				return position
+			}
+		}
+		t.Fatalf("unknown shock node %q", name)
+		return -1
+	}
+	multi := fixture.MultiShockwave
+	multiSources := make([]shockSource, 0, len(multi.Sources))
+	for _, source := range multi.Sources {
+		seeds := make([]int, 0, len(source.Seeds))
+		for _, seed := range source.Seeds {
+			seeds = append(seeds, shockIndex(seed))
+		}
+		multiSources = append(multiSources, shockSource{
+			seeds:       seeds,
+			impulse:     source.Impulse,
+			attenuation: source.Attenuation,
+			delayYears:  source.DelayYears,
+		})
+	}
+	multiByID := map[int]multiShockArrival{}
+	for _, arrival := range propagateMultiShockwave(shockYears, shockEdges, multiSources, multi.Attenuation) {
+		multiByID[arrival.id] = arrival
+	}
+	for _, expected := range multi.Expected {
+		actual, ok := multiByID[shockIndex(expected.ID)]
+		if !ok {
+			t.Fatalf("missing multi shock arrival %q", expected.ID)
+		}
+		if math.Abs(actual.amplitude-expected.Amplitude) > multi.Tolerance {
+			t.Fatalf("multi amplitude %q: got %v want %v", expected.ID, actual.amplitude, expected.Amplitude)
+		}
+		for position, want := range expected.Contributions {
+			if math.Abs(actual.contributions[position]-want) > multi.Tolerance {
+				t.Fatalf("multi contribution %d for %q: got %v want %v", position, expected.ID, actual.contributions[position], want)
+			}
+		}
+		if actual.primary != expected.Primary {
+			t.Fatalf("multi primary %q: got %d want %d", expected.ID, actual.primary, expected.Primary)
+		}
+		if !slices.Equal(actual.secondary, expected.Secondary) {
+			t.Fatalf("multi secondary %q: got %v want %v", expected.ID, actual.secondary, expected.Secondary)
+		}
+		expectedPath := make([]int, 0, len(expected.Path))
+		for _, name := range expected.Path {
+			expectedPath = append(expectedPath, shockIndex(name))
+		}
+		if !slices.Equal(actual.path, expectedPath) {
+			t.Fatalf("multi path %q: got %v want %v", expected.ID, actual.path, expectedPath)
+		}
+	}
+	if math.Abs(combineAmplitudes([]float64{0.5, 0.5})-0.75) > 1e-12 {
+		t.Fatal("saturating superposition should give 0.75 for two half-strength shocks")
+	}
+
+	trade := fixture.TradeFlow
+	tradeIndex := func(name string) int {
+		for position, node := range trade.Nodes {
+			if node == name {
+				return position
+			}
+		}
+		t.Fatalf("unknown trade node %q", name)
+		return -1
+	}
+	undirected := make([]capacityEdge, 0, len(trade.Edges))
+	for _, edge := range trade.Edges {
+		undirected = append(undirected, capacityEdge{
+			from:     tradeIndex(edge.From),
+			to:       tradeIndex(edge.To),
+			capacity: trade.Capacity[edge.Type],
+		})
+	}
+	directed := func(subset []capacityEdge) []capacityEdge {
+		out := make([]capacityEdge, 0, len(subset)*2)
+		for _, edge := range subset {
+			out = append(out, edge)
+			out = append(out, capacityEdge{from: edge.to, to: edge.from, capacity: edge.capacity})
+		}
+		return out
+	}
+	source, sink := tradeIndex(trade.From), tradeIndex(trade.To)
+	tradeFlow, rawCut := dinicMaxFlow(len(trade.Nodes), directed(undirected), source, sink)
+	if math.Abs(tradeFlow-trade.ExpectedMaxFlow) > trade.Tolerance {
+		t.Fatalf("trade max flow: got %v want %v", tradeFlow, trade.ExpectedMaxFlow)
+	}
+	cut := map[int]bool{}
+	for _, position := range rawCut {
+		cut[position/2] = true
+	}
+	cutCapacity := 0.0
+	for position := range cut {
+		cutCapacity += undirected[position].capacity
+	}
+	if math.Abs(cutCapacity-trade.ExpectedMinCutCapacity) > trade.Tolerance {
+		t.Fatalf("trade min-cut capacity: got %v want %v", cutCapacity, trade.ExpectedMinCutCapacity)
+	}
+	key := func(position int) string {
+		edge := trade.Edges[position]
+		return edge.Type + ":" + trade.Nodes[undirected[position].from] + "->" + trade.Nodes[undirected[position].to]
+	}
+	cutKeys := []string{}
+	for position := range cut {
+		cutKeys = append(cutKeys, key(position))
+	}
+	sort.Strings(cutKeys)
+	expectedCutKeys := append([]string{}, trade.ExpectedMinCutKeys...)
+	sort.Strings(expectedCutKeys)
+	if !slices.Equal(cutKeys, expectedCutKeys) {
+		t.Fatalf("trade min-cut edges: got %v want %v", cutKeys, expectedCutKeys)
+	}
+	if widest := widestPathCapacity(len(trade.Nodes), directed(undirected), source, sink); math.Abs(widest-trade.ExpectedBottleneckCapacity) > trade.Tolerance {
+		t.Fatalf("trade bottleneck: got %v want %v", widest, trade.ExpectedBottleneckCapacity)
+	}
+	for expectedKey, impact := range trade.ExpectedImpacts {
+		position := -1
+		for candidate := range undirected {
+			if key(candidate) == expectedKey {
+				position = candidate
+				break
+			}
+		}
+		if position < 0 {
+			t.Fatalf("unknown expected choke point %q", expectedKey)
+		}
+		remaining := append(append([]capacityEdge{}, undirected[:position]...), undirected[position+1:]...)
+		reduced, _ := dinicMaxFlow(len(trade.Nodes), directed(remaining), source, sink)
+		if math.Abs((tradeFlow-reduced)-impact) > trade.Tolerance {
+			t.Fatalf("trade impact %q: got %v want %v", expectedKey, tradeFlow-reduced, impact)
 		}
 	}
 }

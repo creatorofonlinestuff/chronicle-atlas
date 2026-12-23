@@ -409,14 +409,69 @@ export interface CausalEdgeClaim {
 export interface AnswerInspection {
   answer?: string;
   reason?: string;
+  /** Answer after citation normalisation, present even when rejected. */
+  repairedAnswer?: string;
+  /** Citation ids rewritten into canonical form. */
+  repaired?: string[];
 }
 
 const CITATION_PATTERN = /\[CS:([a-z0-9-]+)\]/g;
+const CITATION_TOKEN = /\[\s*cs\s*[:：]\s*([^\]]{1,80})\]/gi;
 const YEAR_PATTERN = /(?<![\d,])(\d{1,3}(?:,\d{3})+|\d{3,4})(?!\d)\s*(BCE|CE|BC|AD)?/g;
 const YEAR_ZERO_PATTERN = /\b0\s*(?:BCE|CE|BC|AD)\b|\byear\s+0\b/gi;
+const YEAR_RANGE_PATTERN = /(?<![\d,])(\d{3,4})\s*[–-]\s*(\d{3,4})(?![\d,])/g;
+const COMMA_YEAR_PATTERN = /(?<![\d,])(\d{1,3},\d{3})\s*(BCE|CE|BC|AD)\b/gi;
 
 export function citationsIn(answer: string): string[] {
   return [...answer.matchAll(CITATION_PATTERN)].map((match) => match[1]);
+}
+
+export interface CitationRepair {
+  answer: string;
+  /** Citation ids that were rewritten into their canonical form. */
+  repaired: string[];
+}
+
+/**
+ * Normalise citation drift before anything is pruned: case, whitespace,
+ * underscores, full-width colons and stray punctuation are folded into the
+ * canonical `[CS:id]` form whenever the result is an allowed id. Tokens that
+ * do not resolve are left untouched so the strict grounder still rejects them.
+ */
+export function repairCitations(answer: string, allowed: readonly string[]): CitationRepair {
+  const allow = new Set(allowed);
+  const repaired: string[] = [];
+  const normalized = answer.replace(CITATION_TOKEN, (match, inner: string) => {
+    const id = String(inner)
+      .trim()
+      .toLowerCase()
+      .replace(/[\s_]+/g, '-')
+      .replace(/[^a-z0-9-]/g, '')
+      .replace(/-+/g, '-')
+      .replace(/^-|-$/g, '');
+    if (!id || !allow.has(id)) return match;
+    const canonical = `[CS:${id}]`;
+    if (canonical !== match) repaired.push(id);
+    return canonical;
+  });
+  return { answer: normalized, repaired };
+}
+
+/**
+ * Canonicalise year-like claims without inventing or hiding dates:
+ * reversed ranges are reordered, thousands separators are expanded only when
+ * an era suffix makes the token unambiguous, and year zero is preserved so the
+ * rejector can still see it.
+ */
+export function normalizeYearClaims(answer: string): string {
+  return answer
+    .replace(YEAR_RANGE_PATTERN, (match, left: string, right: string) => {
+      const a = Number(left);
+      const b = Number(right);
+      if (a === 0 || b === 0) return match;
+      return a <= b ? `${a} ${b}` : `${b} ${a}`;
+    })
+    .replace(COMMA_YEAR_PATTERN, (_, value: string, suffix: string) => `${Number(value.replace(',', ''))} ${suffix}`);
 }
 
 export function unknownCitations(answer: string, allowed: readonly string[]): string[] {
@@ -433,11 +488,11 @@ export function ungroundedYears(answer: string, context: string): string[] {
     [...value.matchAll(YEAR_PATTERN)]
       .filter((match) => !match[1].includes(','))
       .map((match) => ({ raw: match[0].trim(), value: Number(match[1]) }));
-  const contextNumbers = new Set(numbers(context).map((claim) => claim.value));
+  const contextNumbers = new Set(numbers(normalizeYearClaims(context)).map((claim) => claim.value));
   const zero = [...answer.matchAll(YEAR_ZERO_PATTERN)].map((match) => match[0].trim());
   return [
     ...zero,
-    ...numbers(answer)
+    ...numbers(normalizeYearClaims(answer))
       .filter((claim) => claim.value === 0 || !contextNumbers.has(claim.value))
       .map((claim) => claim.raw),
   ];
@@ -470,17 +525,128 @@ export function inspectAnswer(
   options: { causalEdges?: readonly CausalEdgeClaim[] } = {},
 ): AnswerInspection {
   if (!raw || typeof raw.answer !== 'string') return { reason: 'the response had no answer string' };
-  const answer = raw.answer.trim().slice(0, 2200);
-  if (answer.length < 40) return { reason: 'the answer was too short to be substantive' };
+  const repair = repairCitations(raw.answer.trim().slice(0, 2200), allowed);
+  const answer = repair.answer;
+  const repaired = repair.repaired;
+  const reject = (reason: string): AnswerInspection => ({
+    reason,
+    repairedAnswer: answer,
+    repaired,
+  });
+  if (answer.length < 40) return reject('the answer was too short to be substantive');
   const years = ungroundedYears(answer, context);
-  if (years.length) return { reason: `ungrounded year(s) ${years.join(', ')}` };
+  if (years.length) return reject(`ungrounded year(s) ${years.join(', ')}`);
   const cited = citationsIn(answer);
-  if (!cited.length) return { reason: 'the answer had no [CS:id] citation' };
+  if (!cited.length) return reject('the answer had no [CS:id] citation');
   const unknown = unknownCitations(answer, allowed);
-  if (unknown.length) return { reason: `unknown citation(s) ${unknown.join(', ')}` };
+  if (unknown.length) return reject(`unknown citation(s) ${unknown.join(', ')}`);
   const inverted = invertedCausalClaims(answer, options.causalEdges ?? []);
-  if (inverted.length) return { reason: `inverted causal direction(s) ${inverted.join(', ')}` };
-  return { answer };
+  if (inverted.length) return reject(`inverted causal direction(s) ${inverted.join(', ')}`);
+  return repaired.length ? { answer, repairedAnswer: answer, repaired } : { answer };
+}
+
+// ---------------------------------------------------------------------------
+// Deterministic archive enrichment
+// ---------------------------------------------------------------------------
+
+export interface ArchiveBridgeInput {
+  from?: string;
+  to?: string;
+  bridges?: { path: string[]; type?: string }[];
+  shockwave?: { id: string; year: number; amplitude: number }[];
+  bottleneck?: number;
+  chokepoints?: string[];
+}
+
+const CASE_ID = /^[a-z0-9-]{1,80}$/;
+const SEVERED_KEY = /^[A-Z_]+:[a-z0-9-]+->[a-z0-9-]+$/;
+
+/**
+ * High-signal, fully deterministic summary appended to the archive fallback:
+ * exact bridge paths, bottleneck capacity, choke points and shockwave
+ * arrivals supplied by the client's local graph. It never invents a value -
+ * every number is echoed from the validated request.
+ */
+export function enrichArchiveAnswer(input: ArchiveBridgeInput): string | null {
+  const id = (value: unknown): string | undefined =>
+    typeof value === 'string' && CASE_ID.test(value) ? value : undefined;
+  const parts: string[] = [];
+  const from = id(input.from);
+  const to = id(input.to);
+  if (from && to && from !== to) parts.push(`Bridge ${from} → ${to}.`);
+  for (const bridge of (input.bridges ?? []).slice(0, 3)) {
+    const path = (bridge.path ?? []).map(id).filter((node): node is string => Boolean(node)).slice(0, 12);
+    if (path.length < 2) continue;
+    parts.push(`Causal path: ${path.join(' → ')}${bridge.type ? ` (${bridge.type})` : ''}.`);
+  }
+  if (typeof input.bottleneck === 'number' && Number.isFinite(input.bottleneck)) {
+    parts.push(`Trade bottleneck: ${Math.max(0, input.bottleneck).toFixed(2)}.`);
+  }
+  const chokepoints = (input.chokepoints ?? [])
+    .filter((key) => typeof key === 'string' && SEVERED_KEY.test(key))
+    .slice(0, 3);
+  if (chokepoints.length) parts.push(`Choke points: ${chokepoints.join(', ')}.`);
+  const arrivals = (input.shockwave ?? [])
+    .filter((arrival) => id(arrival.id) && Number.isFinite(arrival.year) && Number.isFinite(arrival.amplitude))
+    .slice(0, 5);
+  if (arrivals.length) {
+    parts.push(
+      `Shockwave arrivals: ${arrivals
+        .map((arrival) => `${arrival.id} ${arrival.year} (${Math.min(1, Math.max(0, arrival.amplitude)).toFixed(2)})`)
+        .join(', ')}.`,
+    );
+  }
+  return parts.length ? parts.join(' ') : null;
+}
+
+/** Validate and bound the optional enrichment fields from the request body. */
+export function bridgeInputFrom(body: Record<string, unknown>): ArchiveBridgeInput {
+  const input: ArchiveBridgeInput = {};
+  const bridge = object(body.bridge);
+  if (bridge) {
+    if (typeof bridge.from === 'string') input.from = bridge.from;
+    if (typeof bridge.to === 'string') input.to = bridge.to;
+    if (Array.isArray(bridge.paths)) {
+      input.bridges = bridge.paths
+        .flatMap((entry) => {
+          const record = object(entry);
+          if (!record) return [];
+          const path = Array.isArray(record.path)
+            ? record.path.filter((node): node is string => typeof node === 'string').slice(0, 12)
+            : [];
+          if (path.length < 2) return [];
+          return [
+            {
+              path,
+              type: typeof record.type === 'string' ? record.type.slice(0, 40) : undefined,
+            },
+          ];
+        })
+        .slice(0, 3);
+    }
+  }
+  if (typeof body.bottleneck === 'number' && Number.isFinite(body.bottleneck)) {
+    input.bottleneck = body.bottleneck;
+  }
+  if (Array.isArray(body.chokepoints)) {
+    input.chokepoints = body.chokepoints
+      .filter((key): key is string => typeof key === 'string')
+      .slice(0, 6);
+  }
+  if (Array.isArray(body.shockwave)) {
+    input.shockwave = body.shockwave
+      .flatMap((entry) => {
+        const record = object(entry);
+        if (!record || typeof record.id !== 'string') return [];
+        const year = record.year;
+        const amplitude = record.amplitude;
+        if (typeof year !== 'number' || !Number.isFinite(year)) return [];
+        if (typeof amplitude !== 'number' || !Number.isFinite(amplitude)) return [];
+        return [{ id: record.id, year, amplitude }];
+      })
+      .slice(0, 8);
+  }
+  return input;
 }
 
 // ---------------------------------------------------------------------------
@@ -686,17 +852,19 @@ export async function handleOracle(
         res.status(200).json({ source: 'oracle', provider: adapter.name, answer: inspection.answer });
         return;
       }
-      citationsPruned += unknownCitations(call.text, allowed).length;
+      citationsPruned += unknownCitations(inspection.repairedAnswer ?? call.text, allowed).length;
       lastReason = inspection.reason ?? 'rejected by grounding';
       correction = `\n\nCORRECTION: the previous answer was rejected because ${lastReason}. Rewrite it using only years and [CS:id] citations that appear in CONTEXT.`;
     }
     if (expired) break;
   }
   if (expired) lastReason = `${lastReason} (the 45 second oracle budget expired)`;
+  const enrichment = enrichArchiveAnswer(bridgeInputFrom(body));
   emit('archive', citationsPruned);
   res.status(200).json({
     source: 'archive',
     answer: null,
+    enrichment,
     note: `No grounded oracle answer was available (${lastReason}). The client's deterministic archive answer stands.`,
   });
 }

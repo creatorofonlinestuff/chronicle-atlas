@@ -10,6 +10,8 @@ import { formatHistoricalSpan, formatHistoricalYear } from '../data/caseStudies'
 import { callJsonWithMeta } from './api';
 import { buildCausalGraph } from './causalGraph';
 import { historianContext } from './historicalKnowledge';
+import { propagateShockwave } from './shockwave';
+import { tradeBottleneck } from './graph/tradeFlow';
 
 export type HistorianIntent =
   | 'counterfactual'
@@ -34,6 +36,8 @@ export interface HistorianAnswer {
   grounded: boolean;
   intent: HistorianIntent;
   rejected?: string;
+  /** Deterministic bridge/shockwave summary returned with an archive fallback. */
+  enrichment?: string;
   /** Response headers from the optional oracle call, for the provenance badge. */
   provenance?: OracleProvenance;
 }
@@ -241,6 +245,7 @@ export interface OracleHistorianResponse {
   source?: 'oracle' | 'archive';
   answer?: string | null;
   note?: string;
+  enrichment?: string | null;
 }/**
  * Try the optional server oracle, then accept its answer only after grounding
  * validation. The offline answer is always computed first so the UI never
@@ -257,9 +262,16 @@ export async function askHistorian(
   const related = relevantStudies(study, question, all);
   const context = related.map((entry) => historianContext(entry)).join('\n\n');
   const relatedIds = new Set(related.map((entry) => entry.id));
-  const causalEdges = buildCausalGraph(all.length ? all : [study]).edges
+  const graph = buildCausalGraph(all.length ? all : [study]);
+  const causalEdges = graph.edges
     .filter((edge) => edge.type === 'TRIGGERED' && relatedIds.has(edge.from) && relatedIds.has(edge.to))
     .map((edge) => ({ from: edge.from, to: edge.to }));
+  // Local, exact metrics accompany the request: if every provider fails, the
+  // archive fallback can still return the bridge, choke points and arrivals.
+  const partner = related.find((entry) => entry.id !== study.id)?.id;
+  const shock = propagateShockwave(graph, { seeds: [study.id], impulse: 1, attenuation: 0.05 });
+  const bottleneck = partner ? tradeBottleneck(graph, study.id, partner) : null;
+  const dominantPath = partner ? shock.byId.get(partner)?.path : undefined;
   const meta = await callJsonWithMeta<OracleHistorianResponse>(
     '/api/case-oracle',
     {
@@ -269,6 +281,23 @@ export async function askHistorian(
       allowedCitations: related.map((entry) => entry.id),
       causalEdges,
       locale: options.locale ?? 'en',
+      bridge: partner
+        ? {
+            from: study.id,
+            to: partner,
+            paths: dominantPath ? [{ path: dominantPath, type: 'SHOCKWAVE' }] : [],
+          }
+        : undefined,
+      bottleneck: bottleneck?.maxFlow,
+      chokepoints: bottleneck?.chokepoints
+        .filter((edge) => edge.impact > 0)
+        .slice(0, 3)
+        .map((edge) => edge.key),
+      shockwave: shock.arrivals.slice(0, 5).map((arrival) => ({
+        id: arrival.id,
+        year: arrival.year,
+        amplitude: arrival.amplitude,
+      })),
     },
     55000,
   );
@@ -282,7 +311,10 @@ export async function askHistorian(
   const answer = typeof response?.answer === 'string' ? response.answer.trim().slice(0, 2200) : '';
   if (!answer) {
     const note = typeof response?.note === 'string' ? response.note.trim().slice(0, 300) : '';
-    return note ? { ...offline, rejected: note, provenance } : { ...offline, provenance };
+    const enrichment =
+      typeof response?.enrichment === 'string' ? response.enrichment.trim().slice(0, 600) : '';
+    const withMeta = enrichment ? { ...offline, enrichment } : offline;
+    return note ? { ...withMeta, rejected: note, provenance } : { ...withMeta, provenance };
   }
   const check = validateGroundedAnswer(answer, context, new Set(related.map((entry) => entry.id)));
   if (!check.ok) {

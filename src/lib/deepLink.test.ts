@@ -26,16 +26,20 @@ describe('shareable deep links', () => {
     expect(encodeDeepLink({ lang: 'hi' })).toBe('lang=hi');
   });
 
-  it('round-trips severed edges and the shockwave seed', () => {
+  it('round-trips severed edges and both shockwave seeds', () => {
     const state = parseDeepLink(
-      '?a=plassey&severed=TRIGGERED:plassey->meiji,TRIGGERED:plassey->meiji,bogus,TRADE_LINKED:a->b&shock=meiji',
+      '?a=plassey&severed=TRIGGERED:plassey->meiji,TRIGGERED:plassey->meiji,bogus,TRADE_LINKED:a->b&shock=meiji&shock2=plassey',
       bounds,
     );
     expect(state.severed).toEqual(['TRIGGERED:plassey->meiji', 'TRADE_LINKED:a->b']);
     expect(state.shock).toBe('meiji');
+    expect(state.shock2).toBe('plassey');
     expect(parseDeepLink(encodeDeepLink(state), bounds)).toEqual(state);
     expect(parseDeepLink('?shock=not-a-case', bounds)).toEqual({});
     expect(parseDeepLink('?severed=not-a-key', bounds)).toEqual({});
+    // A second seed without a primary, or equal to it, is dropped.
+    expect(parseDeepLink('?shock2=meiji', bounds)).toEqual({});
+    expect(parseDeepLink('?shock=meiji&shock2=meiji', bounds)).toEqual({ shock: 'meiji' });
   });
 
   it('drops unknown case ids and a partner without a selection', () => {

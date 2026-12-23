@@ -242,6 +242,7 @@ export default function App() {
   const [edgeTypes, setEdgeTypes] = useState<CausalEdgeType[]>(deepLink.edges ?? [...CAUSAL_EDGE_TYPES]);
   const [severedEdges, setSeveredEdges] = useState<string[]>(deepLink.severed ?? []);
   const [shockSeed, setShockSeed] = useState<string | null>(deepLink.shock ?? null);
+  const [shockSeed2, setShockSeed2] = useState<string | null>(deepLink.shock2 ?? null);
   const [causalTrace, setCausalTrace] = useState<
     { id: string; type: string; coordinates: [number, number][] }[]
   >([]);
@@ -693,12 +694,13 @@ export default function App() {
       edges: edgeTypes,
       severed: severedEdges,
       shock: shockSeed ?? undefined,
+      shock2: shockSeed2 ?? undefined,
       lang: locale,
       camera: camera ?? undefined,
     });
     const hash = `#s=${encodeState(scenarioId, year, path)}`;
     window.history.replaceState(null, '', `${search ? `?${search}` : ''}${hash}`);
-  }, [scenarioId, year, path, caseYear, selectedCaseId, casePair, edgeTypes, severedEdges, shockSeed, locale, camera]);
+  }, [scenarioId, year, path, caseYear, selectedCaseId, casePair, edgeTypes, severedEdges, shockSeed, shockSeed2, locale, camera]);
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -1641,6 +1643,8 @@ export default function App() {
             onSevered={setSeveredEdges}
             shockSeed={shockSeed}
             onShockSeed={setShockSeed}
+            secondShockSeed={shockSeed2}
+            onSecondShockSeed={setShockSeed2}
             onEdgeTypes={setEdgeTypes}
             onComparePair={setCasePair}
             onTrace={traceCausalChain}

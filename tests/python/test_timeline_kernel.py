@@ -305,6 +305,209 @@ def test_shared_shockwave_fixture():
         assert actual["path"] == [index[name] for name in expected["path"]]
 
 
+def combine_amplitudes(values):
+    remaining = 1.0
+    for value in values:
+        clamped = min(1.0, max(0.0, value)) if math.isfinite(value) else 0.0
+        remaining *= 1.0 - clamped
+    return 1.0 - remaining
+
+
+def propagate_multi_shockwave(years, edges, sources, attenuation):
+    contributions = [[0.0] * len(sources) for _ in years]
+    paths = [[None] * len(years) for _ in sources]
+    for source_index, source in enumerate(sources):
+        lam = source.get("attenuation")
+        lam = attenuation if lam is None else lam
+        lam = max(0.0, lam) if math.isfinite(lam) else 0.0
+        delay = source.get("delayYears", 0.0)
+        delay = max(0.0, delay) if math.isfinite(delay) else 0.0
+        factor = math.exp(-lam * delay)
+        for arrival in propagate_shockwave(years, edges, source["seeds"], source["impulse"], lam):
+            scaled = arrival["amplitude"] * factor
+            if not math.isfinite(scaled) or scaled <= 1e-9:
+                continue
+            contributions[arrival["id"]][source_index] = scaled
+            paths[source_index][arrival["id"]] = arrival["path"]
+    out = []
+    for node, values in enumerate(contributions):
+        if all(value <= 1e-9 for value in values):
+            continue
+        primary = 0
+        for index, value in enumerate(values):
+            if value <= 1e-9:
+                continue
+            if values[primary] <= 1e-9 or value > values[primary] + 1e-12:
+                primary = index
+        secondary = sorted(
+            (index for index, value in enumerate(values) if index != primary and value > 1e-9),
+            key=lambda index: (-values[index], index),
+        )
+        out.append(
+            {
+                "id": node,
+                "year": years[node],
+                "amplitude": combine_amplitudes(values),
+                "contributions": list(values),
+                "path": paths[primary][node] or [node],
+                "primary": primary,
+                "secondary": secondary,
+            }
+        )
+    return sorted(out, key=lambda item: (item["year"], item["id"]))
+
+
+def dinic_max_flow(node_count, edges, source, sink):
+    graph = [[] for _ in range(node_count)]
+
+    def add(u, v, capacity):
+        graph[u].append([v, capacity, len(graph[v])])
+        graph[v].append([u, 0.0, len(graph[u]) - 1])
+
+    for u, v, capacity in edges:
+        add(u, v, capacity)
+    flow = 0.0
+    while True:
+        level = [-1] * node_count
+        level[source] = 0
+        queue = [source]
+        for node in queue:
+            for to, capacity, _ in graph[node]:
+                if capacity > 1e-12 and level[to] < 0:
+                    level[to] = level[node] + 1
+                    queue.append(to)
+        if level[sink] < 0:
+            break
+        cursor = [0] * node_count
+
+        def dfs(node, pushed):
+            if node == sink:
+                return pushed
+            while cursor[node] < len(graph[node]):
+                edge = graph[node][cursor[node]]
+                to, capacity, reverse = edge
+                if capacity > 1e-12 and level[to] == level[node] + 1:
+                    sent = dfs(to, min(pushed, capacity))
+                    if sent > 1e-12:
+                        edge[1] -= sent
+                        graph[to][reverse][1] += sent
+                        return sent
+                cursor[node] += 1
+            return 0.0
+
+        while True:
+            sent = dfs(source, math.inf)
+            if sent <= 1e-12:
+                break
+            flow += sent
+    seen = [False] * node_count
+    seen[source] = True
+    queue = [source]
+    for node in queue:
+        for to, capacity, _ in graph[node]:
+            if capacity > 1e-12 and not seen[to]:
+                seen[to] = True
+                queue.append(to)
+    min_cut = [index for index, (u, v, capacity) in enumerate(edges) if seen[u] and not seen[v] and capacity > 0]
+    return flow, min_cut
+
+
+def widest_path_capacity(node_count, edges, source, sink):
+    if source == sink:
+        return math.inf
+    adjacency = [[] for _ in range(node_count)]
+    for u, v, capacity in edges:
+        adjacency[u].append((v, capacity))
+        adjacency[v].append((u, capacity))
+    best = [0.0] * node_count
+    best[source] = math.inf
+    settled = [False] * node_count
+    for _ in range(node_count):
+        current = None
+        for node in range(node_count):
+            if settled[node] or best[node] <= 0:
+                continue
+            if current is None or best[node] > best[current] + 1e-12:
+                current = node
+        if current is None or current == sink:
+            break
+        settled[current] = True
+        for nxt, capacity in adjacency[current]:
+            candidate = min(best[current], capacity)
+            if candidate > best[nxt] + 1e-12:
+                best[nxt] = candidate
+    return best[sink]
+
+
+def test_shared_multi_shockwave_and_trade_flow_fixture():
+    shock = FIXTURE["shockwave"]
+    index = {node["id"]: position for position, node in enumerate(shock["nodes"])}
+    years = [node["year"] for node in shock["nodes"]]
+    edges = [
+        {"from": index[edge["from"]], "to": index[edge["to"]], "weight": shock["transmission"][edge["type"]]}
+        for edge in shock["edges"]
+    ]
+    multi = FIXTURE["multi_shockwave"]
+    sources = [
+        {
+            "seeds": [index[seed] for seed in source["seeds"]],
+            "impulse": source["impulse"],
+            "attenuation": source.get("attenuation"),
+            "delayYears": source.get("delayYears", 0.0),
+        }
+        for source in multi["sources"]
+    ]
+    arrivals = {
+        arrival["id"]: arrival for arrival in propagate_multi_shockwave(years, edges, sources, multi["attenuation"])
+    }
+    for expected in multi["expected"]:
+        actual = arrivals[index[expected["id"]]]
+        assert abs(actual["amplitude"] - expected["amplitude"]) <= multi["tolerance"]
+        for got, want in zip(actual["contributions"], expected["contributions"]):
+            assert abs(got - want) <= multi["tolerance"]
+        assert actual["primary"] == expected["primary"]
+        assert actual["secondary"] == expected["secondary"]
+        assert actual["path"] == [index[name] for name in expected["path"]]
+    assert abs(combine_amplitudes([0.5, 0.5]) - 0.75) <= 1e-12
+
+    trade = FIXTURE["trade_flow"]
+    trade_index = {name: position for position, name in enumerate(trade["nodes"])}
+    undirected = [
+        (trade_index[edge["from"]], trade_index[edge["to"]], trade["capacity"][edge["type"]])
+        for edge in trade["edges"]
+    ]
+
+    def directed(subset):
+        out = []
+        for u, v, capacity in subset:
+            out.extend([(u, v, capacity), (v, u, capacity)])
+        return out
+
+    source, sink = trade_index[trade["from"]], trade_index[trade["to"]]
+    flow, raw_cut = dinic_max_flow(len(trade["nodes"]), directed(undirected), source, sink)
+    assert abs(flow - trade["expected_max_flow"]) <= trade["tolerance"]
+    min_cut = sorted({index // 2 for index in raw_cut})
+    assert abs(sum(undirected[i][2] for i in min_cut) - trade["expected_min_cut_capacity"]) <= trade["tolerance"]
+
+    def key(position):
+        edge = trade["edges"][position]
+        return f'{edge["type"]}:{trade["nodes"][undirected[position][0]]}->{trade["nodes"][undirected[position][1]]}'
+
+    assert sorted(key(i) for i in min_cut) == sorted(trade["expected_min_cut_keys"])
+    assert (
+        abs(
+            widest_path_capacity(len(trade["nodes"]), directed(undirected), source, sink)
+            - trade["expected_bottleneck_capacity"]
+        )
+        <= trade["tolerance"]
+    )
+    for expected_key, impact in trade["expected_impacts"].items():
+        position = next(i for i in range(len(undirected)) if key(i) == expected_key)
+        remaining = undirected[:position] + undirected[position + 1 :]
+        reduced, _ = dinic_max_flow(len(trade["nodes"]), directed(remaining), source, sink)
+        assert abs((flow - reduced) - impact) <= trade["tolerance"], expected_key
+
+
 def test_shared_kernel_extensions():
     elapsed = FIXTURE["elapsed_years"]
     for pair, want in zip(elapsed["pairs"], elapsed["expected"]):

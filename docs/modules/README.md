@@ -11,6 +11,7 @@ Code-complete engineering blueprints for the simulation, graph, retrieval and pe
 | 05 | [PQ/SimHash archive & IndexedDB](./05-pq-simhash-archival-search-and-idb.md) | `src/lib/semanticIndex.ts`, `src/lib/sync/campaignStore.ts`, `src/lib/sync/strategyCampaign.ts` | `semanticIndex.test.ts`, `campaignStore.test.ts`, `strategyCampaign.test.ts` | - |
 | 06 | [Diplomacy bargaining & multi-era campaigns](./06-diplomacy-and-multi-era.md) | `src/sim/diplomacyBargaining.ts`, `src/sim/eraCampaigns.ts`, `src/data/eraScenarios.ts` | `diplomacyBargaining.test.ts`, `eraCampaigns.test.ts`, `eraScenarios.test.ts` | `api/py/diplomacy_solver.py` (Nash/KS bargaining) |
 | 07 | [Bayesian fog-of-war, Stackelberg interdiction & IS-MCTS](./07-fog-interdiction-and-is-mcts.md) | `src/sim/particleFilter.ts`, `src/lib/graph/networkInterdiction.ts`, `src/sim/informationSetMcts.ts` | `particleFilter.test.ts`, `networkInterdiction.test.ts`, `informationSetMcts.test.ts` | `api/py/strategic_ai.py`, `api/go/hydro-rail-flow.go`, `rust-timeline/src/lib.rs` |
+| 08 | [Multi-origin shockwaves, trade bottleneck flow & sovereign era diff](./08-multi-shockwave-trade-flow-and-era-diff.md) | `src/lib/shockwave.ts`, `src/lib/graph/tradeFlow.ts`, `src/map/polityLayer.ts`, `api/case-oracle.ts` | `shockwave.test.ts`, `tradeFlow.test.ts`, `timelineKernelFixture.test.ts`, `polityLayer.test.ts`, `oracleGate.test.ts` | `rust-timeline/src/lib.rs`, `tests/python/test_timeline_kernel.py`, `go-tests/timeline_kernel_test.go` |
 
 ## Conventions
 

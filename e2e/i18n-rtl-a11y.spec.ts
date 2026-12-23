@@ -5,6 +5,7 @@ const LOCALES = ['en', 'hi', 'es', 'fr', 'ar'] as const;
 const VIEWPORTS = [
   { width: 1440, height: 900 },
   { width: 390, height: 844 },
+  { width: 360, height: 800 },
 ];
 
 for (const locale of LOCALES) {

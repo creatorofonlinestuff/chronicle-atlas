@@ -131,5 +131,47 @@
       { "id": "d", "year": 40, "amplitude": 0.1785041281187439, "path": ["a", "b", "c", "d"] },
       { "id": "e", "year": 50, "amplitude": 0.10826822658929017, "path": ["a", "b", "c", "d", "e"] }
     ]
+  },
+  "multi_shockwave": {
+    "note": "Each source propagates with the single-seed rule, then arrivals interfere as A_net = 1 - prod(1 - clamp(A_k, 0, 1)). Contributions are in source order; the primary is the strongest and ties keep the earliest source.",
+    "sources": [
+      { "seeds": ["a"], "impulse": 1.0, "attenuation": 0.05 },
+      { "seeds": ["d"], "impulse": 1.0, "attenuation": 0.05 }
+    ],
+    "attenuation": 0.05,
+    "tolerance": 1e-9,
+    "expected": [
+      { "id": "a", "contributions": [1.0, 0.0], "amplitude": 1.0, "primary": 0, "secondary": [], "path": ["a"] },
+      { "id": "b", "contributions": [0.6065306597126334, 0.0], "amplitude": 0.6065306597126334, "primary": 0, "secondary": [], "path": ["a", "b"] },
+      { "id": "c", "contributions": [0.36787944117144233, 0.0], "amplitude": 0.36787944117144233, "primary": 0, "secondary": [], "path": ["a", "b", "c"] },
+      { "id": "d", "contributions": [0.1785041281187439, 1.0], "amplitude": 1.0, "primary": 1, "secondary": [0], "path": ["d"] },
+      { "id": "e", "contributions": [0.10826822658929017, 0.6065306597126334], "amplitude": 0.6491308874028046, "primary": 1, "secondary": [0], "path": ["d", "e"] }
+    ]
+  },
+  "trade_flow": {
+    "note": "Undirected capacitated trade/treaty subgraph. Max flow recovers the minimum cut; impact is the flow lost when one edge is severed; bottleneck capacity is the widest path's minimum edge.",
+    "nodes": ["a", "b", "c", "d", "e", "f"],
+    "edges": [
+      { "from": "a", "to": "b", "type": "TRADE_LINKED" },
+      { "from": "a", "to": "c", "type": "SUZERAINTY_SHIFT" },
+      { "from": "b", "to": "d", "type": "TRADE_LINKED" },
+      { "from": "c", "to": "d", "type": "TRADE_LINKED" },
+      { "from": "b", "to": "c", "type": "TRADE_LINKED" },
+      { "from": "d", "to": "e", "type": "TRADE_LINKED" },
+      { "from": "e", "to": "f", "type": "SUZERAINTY_SHIFT" }
+    ],
+    "capacity": { "TRADE_LINKED": 1.0, "SUZERAINTY_SHIFT": 0.8 },
+    "from": "a",
+    "to": "f",
+    "tolerance": 1e-9,
+    "expected_max_flow": 0.8,
+    "expected_min_cut_capacity": 0.8,
+    "expected_min_cut_keys": ["SUZERAINTY_SHIFT:e->f"],
+    "expected_bottleneck_capacity": 0.8,
+    "expected_impacts": {
+      "SUZERAINTY_SHIFT:e->f": 0.8,
+      "TRADE_LINKED:d->e": 0.8,
+      "TRADE_LINKED:a->b": 0.0
+    }
   }
 }
