@@ -241,9 +241,7 @@ export interface OracleHistorianResponse {
   source?: 'oracle' | 'archive';
   answer?: string | null;
   note?: string;
-}
-
-/**
+}/**
  * Try the optional server oracle, then accept its answer only after grounding
  * validation. The offline answer is always computed first so the UI never
  * depends on the network.
@@ -252,7 +250,7 @@ export async function askHistorian(
   study: CaseStudy,
   question: string,
   all: CaseStudy[] = [],
-  options: { online?: boolean } = {},
+  options: { online?: boolean; locale?: string } = {},
 ): Promise<HistorianAnswer> {
   const offline = deterministicAnswer(study, question, all);
   if (!options.online) return offline;
@@ -270,6 +268,7 @@ export async function askHistorian(
       context: context.slice(0, 12000),
       allowedCitations: related.map((entry) => entry.id),
       causalEdges,
+      locale: options.locale ?? 'en',
     },
     55000,
   );

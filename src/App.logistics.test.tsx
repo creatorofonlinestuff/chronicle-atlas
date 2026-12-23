@@ -23,9 +23,9 @@ describe('logistics, recon and sandbox wiring', () => {
   it('runs a recon action and tightens the estimate', async () => {
     render(<App />);
     await openLongGame();
-    expect(screen.getByText(/0 accepted · 0 gated/)).toBeInTheDocument();
+    expect(await screen.findByText(/0 accepted · 0 gated/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Signal intercept' }));
-    expect(screen.getByText(/1 accepted · 0 gated/)).toBeInTheDocument();
+    expect(await screen.findByText(/1 accepted · 0 gated/)).toBeInTheDocument();
   });
 
   it('opens the campaign sandbox from the Long Game', async () => {

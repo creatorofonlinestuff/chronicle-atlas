@@ -178,12 +178,74 @@ def lod_visible(years, lons, lats, importance, year, bbox, zoom):
     return out
 
 
+def reachable_ids(nodes, edges, origin):
+    if origin not in nodes:
+        return []
+    adjacency = {node: set() for node in nodes}
+    for edge in edges:
+        if edge["from"] in adjacency and edge["to"] in adjacency:
+            adjacency[edge["from"]].add(edge["to"])
+            adjacency[edge["to"]].add(edge["from"])
+    seen = {origin}
+    queue = [origin]
+    while queue:
+        current = queue.pop(0)
+        for nxt in sorted(adjacency[current]):
+            if nxt not in seen:
+                seen.add(nxt)
+                queue.append(nxt)
+    return [node for node in nodes if node in seen]
+
+
+def edge_criticality(nodes, edges, start, target):
+    if start == target or start not in nodes or target not in nodes:
+        return 0
+    kept = []
+    removed = False
+    for edge in edges:
+        match = (edge["from"] == start and edge["to"] == target) or (
+            edge["from"] == target and edge["to"] == start
+        )
+        if match and not removed:
+            removed = True
+            continue
+        kept.append(edge)
+    if not removed:
+        return 0
+    left = reachable_ids(nodes, kept, start)
+    right = reachable_ids(nodes, kept, target)
+    if start in right:
+        return 0
+    return len(left) * len(right)
+
+
 def test_shared_lod_fixture():
     lod = FIXTURE["lod"]
     for query in lod["queries"]:
         assert lod_visible(
             lod["years"], lod["lons"], lod["lats"], lod["importance"], lod["year"], lod["bbox"], query["zoom"]
         ) == query["expected"], query["zoom"]
+
+
+def test_shared_counterfactual_fixture():
+    cf = FIXTURE["counterfactual"]
+    assert reachable_ids(cf["nodes"], cf["edges"], cf["origin"]) == cf["expected_reachable_before"]
+    severed = cf["severed"]
+    kept = [
+        edge
+        for edge in cf["edges"]
+        if not (
+            (edge["from"] == severed["from"] and edge["to"] == severed["to"])
+            or (edge["from"] == severed["to"] and edge["to"] == severed["from"])
+        )
+    ]
+    assert reachable_ids(cf["nodes"], kept, cf["origin"]) == cf["expected_reachable_after"]
+    assert (
+        edge_criticality(cf["nodes"], cf["edges"], severed["from"], severed["to"])
+        == cf["expected_criticality"]
+    )
+    non = cf["non_critical"]
+    assert edge_criticality(cf["nodes"], cf["edges"], non["from"], non["to"]) == 0
 
 
 def test_shared_kernel_extensions():

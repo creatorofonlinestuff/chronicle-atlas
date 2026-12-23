@@ -22,6 +22,8 @@ import {
 import type { KnowledgeDossier } from '../lib/historicalKnowledge';
 import { parseWikidataTime } from '../lib/historicalKnowledge';
 import { askHistorian, type HistorianAnswer } from '../lib/historian';
+import type { Locale } from '../i18n';
+import { translate } from '../i18n';
 import { historicalNameFor } from '../lib/placeNames';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from './ui/tabs';
 
@@ -37,6 +39,7 @@ interface CaseStudyAnalysisProps {
   onFly: (study: CaseStudy) => void;
   onBack: () => void;
   online: boolean;
+  locale?: Locale;
 }
 
 const EVIDENCE_LABEL: Record<CaseStudy['historiography']['primary']['kind'], string> = {
@@ -91,7 +94,7 @@ export function CaseStudyAnalysis(props: CaseStudyAnalysisProps) {
     if (!q || busy) return;
     setBusy(true);
     setQuestion(q);
-    const result = await askHistorian(study, q, studies, { online: props.online });
+    const result = await askHistorian(study, q, studies, { online: props.online, locale: props.locale });
     setAnswer(result);
     setBusy(false);
   };
@@ -347,10 +350,10 @@ export function CaseStudyAnalysis(props: CaseStudyAnalysisProps) {
             }
           >
             {answer?.mode === 'oracle'
-              ? 'Live Synthesis'
+              ? translate(props.locale ?? 'en', 'provenance.live')
               : answer?.rejected
-                ? 'Grounded Archive Fallback'
-                : 'Deterministic Archive'}
+                ? translate(props.locale ?? 'en', 'provenance.archiveFallback')
+                : translate(props.locale ?? 'en', 'provenance.deterministic')}
           </span>
         </header>
         <p className="muted small">

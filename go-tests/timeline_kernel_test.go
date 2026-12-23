@@ -80,6 +80,26 @@ type kernelFixture struct {
 			Expected []uint32 `json:"expected"`
 		} `json:"queries"`
 	} `json:"lod"`
+	Counterfactual struct {
+		Nodes []string `json:"nodes"`
+		Edges []struct {
+			From   string  `json:"from"`
+			To     string  `json:"to"`
+			Weight float64 `json:"weight"`
+		} `json:"edges"`
+		Origin                  string   `json:"origin"`
+		Severed                 struct {
+			From string `json:"from"`
+			To   string `json:"to"`
+		} `json:"severed"`
+		ExpectedReachableBefore []string `json:"expected_reachable_before"`
+		ExpectedReachableAfter  []string `json:"expected_reachable_after"`
+		ExpectedCriticality     int      `json:"expected_criticality"`
+		NonCritical             struct {
+			From string `json:"from"`
+			To   string `json:"to"`
+		} `json:"non_critical"`
+	} `json:"counterfactual"`
 }
 
 func eventsInRange(events []float64, start, end float64) []uint32 {
@@ -346,6 +366,67 @@ func lodVisible(years, lons, lats []float64, importance []uint8, year float64, b
 	return out
 }
 
+func reachableIds(nodeCount int, edges []kernelEdge, origin int) []uint32 {
+	if origin < 0 || origin >= nodeCount {
+		return []uint32{}
+	}
+	adjacency := make([][]int, nodeCount)
+	for _, edge := range edges {
+		if edge.from < 0 || edge.to < 0 || edge.from >= nodeCount || edge.to >= nodeCount {
+			continue
+		}
+		adjacency[edge.from] = append(adjacency[edge.from], edge.to)
+		adjacency[edge.to] = append(adjacency[edge.to], edge.from)
+	}
+	seen := make([]bool, nodeCount)
+	seen[origin] = true
+	queue := []int{origin}
+	for len(queue) > 0 {
+		current := queue[0]
+		queue = queue[1:]
+		for _, next := range adjacency[current] {
+			if !seen[next] {
+				seen[next] = true
+				queue = append(queue, next)
+			}
+		}
+	}
+	out := []uint32{}
+	for index := 0; index < nodeCount; index++ {
+		if seen[index] {
+			out = append(out, uint32(index))
+		}
+	}
+	return out
+}
+
+func edgeCriticality(nodeCount int, edges []kernelEdge, from, to int) int {
+	if from == to || from < 0 || to < 0 || from >= nodeCount || to >= nodeCount {
+		return 0
+	}
+	kept := make([]kernelEdge, 0, len(edges))
+	removed := false
+	for _, edge := range edges {
+		match := (edge.from == from && edge.to == to) || (edge.from == to && edge.to == from)
+		if match && !removed {
+			removed = true
+			continue
+		}
+		kept = append(kept, edge)
+	}
+	if !removed {
+		return 0
+	}
+	left := reachableIds(nodeCount, kept, from)
+	right := reachableIds(nodeCount, kept, to)
+	for _, node := range right {
+		if int(node) == from {
+			return 0
+		}
+	}
+	return len(left) * len(right)
+}
+
 func TestSharedCrossLanguageFixture(t *testing.T) {
 	raw, err := os.ReadFile("../tests/fixtures/timeline_kernel.json")
 	if err != nil {
@@ -454,5 +535,38 @@ func TestSharedKernelExtensions(t *testing.T) {
 		if !slices.Equal(got, query.Expected) {
 			t.Fatalf("lod zoom %v: got %v want %v", query.Zoom, got, query.Expected)
 		}
+	}
+	cf := fixture.Counterfactual
+	cfEdges := make([]kernelEdge, 0, len(cf.Edges))
+	for _, edge := range cf.Edges {
+		cfEdges = append(cfEdges, kernelEdge{from: index(edge.From), to: index(edge.To), weight: edge.Weight})
+	}
+	nodeIndices := func(names []string) []uint32 {
+		out := make([]uint32, 0, len(names))
+		for _, name := range names {
+			out = append(out, uint32(index(name)))
+		}
+		return out
+	}
+	origin := index(cf.Origin)
+	if got := reachableIds(len(cf.Nodes), cfEdges, origin); !slices.Equal(got, nodeIndices(cf.ExpectedReachableBefore)) {
+		t.Fatalf("reachable before: got %v want %v", got, cf.ExpectedReachableBefore)
+	}
+	severed := kernelEdge{from: index(cf.Severed.From), to: index(cf.Severed.To)}
+	kept := make([]kernelEdge, 0, len(cfEdges))
+	for _, edge := range cfEdges {
+		if (edge.from == severed.from && edge.to == severed.to) || (edge.from == severed.to && edge.to == severed.from) {
+			continue
+		}
+		kept = append(kept, edge)
+	}
+	if got := reachableIds(len(cf.Nodes), kept, origin); !slices.Equal(got, nodeIndices(cf.ExpectedReachableAfter)) {
+		t.Fatalf("reachable after: got %v want %v", got, cf.ExpectedReachableAfter)
+	}
+	if got := edgeCriticality(len(cf.Nodes), cfEdges, severed.from, severed.to); got != cf.ExpectedCriticality {
+		t.Fatalf("criticality: got %v want %v", got, cf.ExpectedCriticality)
+	}
+	if got := edgeCriticality(len(cf.Nodes), cfEdges, index(cf.NonCritical.From), index(cf.NonCritical.To)); got != 0 {
+		t.Fatalf("non-critical edge: got %v want 0", got)
 	}
 }

@@ -1192,6 +1192,7 @@ function setSources(map: MLMap): void {
     id: 'causal-trace-line',
     type: 'line',
     source: 'causal-trace',
+    filter: ['!=', ['get', 'type'], 'SEVERED'],
     paint: {
       'line-color': [
         'match',
@@ -1207,11 +1208,23 @@ function setSources(map: MLMap): void {
     },
   });
   addLayer({
+    id: 'causal-trace-severed',
+    type: 'line',
+    source: 'causal-trace',
+    filter: ['==', ['get', 'type'], 'SEVERED'],
+    paint: {
+      'line-color': '#B45309',
+      'line-width': 2,
+      'line-dasharray': [2, 2],
+      'line-opacity': 0.95,
+    },
+  });
+  addLayer({
     id: 'causal-trace-ticks',
     type: 'circle',
     source: 'causal-trace-ticks',
     paint: {
-      'circle-color': '#E5A93C',
+      'circle-color': ['match', ['get', 'type'], 'SEVERED', '#B45309', '#E5A93C'],
       'circle-radius': 3,
       'circle-opacity': 0.95,
       'circle-stroke-color': '#3B0A18',

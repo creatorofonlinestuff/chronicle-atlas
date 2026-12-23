@@ -11,17 +11,20 @@ import {
   type CausalEdge,
   type CausalEdgeType,
 } from '../lib/causalGraph';
+import { counterfactualDiff, edgeKey, severEdges } from '../lib/counterfactual';
 import { askHistorian, type HistorianAnswer } from '../lib/historian';
+import { translate, type Locale } from '../i18n';
 
 interface CaseComparisonProps {
   studies: CaseStudy[];
   initialA: string;
   initialB: string;
   online: boolean;
+  locale?: Locale;
   edgeTypes?: CausalEdgeType[];
   onEdgeTypes?: (types: CausalEdgeType[]) => void;
   onPairChange?: (pair: [string, string]) => void;
-  onTrace?: (edges: CausalEdge[]) => void;
+  onTrace?: (edges: CausalEdge[], mode?: 'causal' | 'broken') => void;
   onBack: () => void;
   onFly: (study: CaseStudy) => void;
 }
@@ -67,21 +70,33 @@ export function CaseComparison(props: CaseComparisonProps) {
   const [bId, setBId] = useState(props.initialB);
   const [answer, setAnswer] = useState<HistorianAnswer | null>(null);
   const [busy, setBusy] = useState(false);
+  const [severed, setSevered] = useState<string[]>([]);
+  const locale = props.locale ?? 'en';
+  const t = (key: Parameters<typeof translate>[1]) => translate(locale, key);
 
   const a = props.studies.find((study) => study.id === aId) ?? props.studies[0];
   const b = props.studies.find((study) => study.id === bId) ?? props.studies[1];
   const comparison = useMemo(() => compareCaseStudies(a, b), [a, b]);
   const graph = useMemo(() => buildCausalGraph(props.studies), [props.studies]);
   const activeTypes = props.edgeTypes?.length ? props.edgeTypes : [...CAUSAL_EDGE_TYPES];
-  const directEdges = graph.edges.filter(
+  const severedSet = useMemo(() => new Set(severed), [severed]);
+  const activeGraph = useMemo(
+    () => (severed.length ? severEdges(graph, severedSet) : graph),
+    [graph, severed.length, severedSet],
+  );
+  const directEdges = activeGraph.edges.filter(
     (edge) =>
       activeTypes.includes(edge.type) &&
       ((edge.from === a.id && edge.to === b.id) || (edge.from === b.id && edge.to === a.id)),
   );
   const path = useMemo(() => {
-    if (activeTypes.length === CAUSAL_EDGE_TYPES.length) return causalPath(graph, a.id, b.id);
-    return filteredCausalPath(graph, a.id, b.id, activeTypes)?.edges ?? null;
-  }, [graph, a.id, b.id, activeTypes]);
+    if (activeTypes.length === CAUSAL_EDGE_TYPES.length) return causalPath(activeGraph, a.id, b.id);
+    return filteredCausalPath(activeGraph, a.id, b.id, activeTypes)?.edges ?? null;
+  }, [activeGraph, a.id, b.id, activeTypes]);
+  const diff = useMemo(
+    () => (severed.length ? counterfactualDiff(graph, severedSet, a.id) : null),
+    [graph, severed.length, severedSet, a.id],
+  );
   useEffect(() => {
     props.onPairChange?.([a.id, b.id]);
     // Only the pair is shareable state; the callback is stable in App.
@@ -98,6 +113,7 @@ export function CaseComparison(props: CaseComparisonProps) {
     setBusy(true);
     const result = await askHistorian(a, `Compare ${a.title} with ${b.title}`, props.studies, {
       online: props.online,
+      locale: props.locale,
     });
     setAnswer(result);
     setBusy(false);
@@ -228,6 +244,84 @@ export function CaseComparison(props: CaseComparisonProps) {
             </button>
           )}
         </div>
+
+        <div className="compare-counterfactual">
+          <div className="compare-counterfactual-head">
+            <b>{t('counterfactual.title')}</b>
+            {severed.length > 0 && (
+              <button type="button" className="chip tiny" onClick={() => setSevered([])}>
+                {t('counterfactual.restore')}
+              </button>
+            )}
+          </div>
+          {path && path.length > 0 ? (
+            <ul className="counterfactual-edges">
+              {path.map((edge) => {
+                const key = edgeKey(edge);
+                const cut = severedSet.has(key);
+                return (
+                  <li key={key}>
+                    <span className="counterfactual-edge-name">
+                      {edge.from} → {edge.to}
+                    </span>
+                    <span className="chip tiny">{edge.type.replaceAll('_', ' ').toLowerCase()}</span>
+                    <button
+                      type="button"
+                      className={`chip tiny ${cut ? 'active' : ''}`}
+                      aria-pressed={cut}
+                      onClick={() =>
+                        setSevered((current) =>
+                          cut ? current.filter((entry) => entry !== key) : [...current, key],
+                        )
+                      }
+                    >
+                      {cut ? t('counterfactual.restore') : t('counterfactual.sever')}
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          ) : (
+            <p className="muted small">No connected path to sever in the current graph.</p>
+          )}
+          {diff && (
+            <>
+              <dl className="counterfactual-readout">
+                <div>
+                  <dt>{t('counterfactual.orphaned')}</dt>
+                  <dd>{diff.orphanedComponents.flat().join(', ') || '—'}</dd>
+                </div>
+                <div>
+                  <dt>{t('counterfactual.lostSupport')}</dt>
+                  <dd>{diff.lost.join(', ') || '—'}</dd>
+                </div>
+                <div>
+                  <dt>{t('counterfactual.criticality')}</dt>
+                  <dd className="num">{diff.criticality.map((entry) => entry.pairs).join(' / ') || '0'}</dd>
+                </div>
+                <div>
+                  <dt>{t('counterfactual.betweennessShift')}</dt>
+                  <dd className="num">
+                    {diff.centrality
+                      .filter((entry) => entry.delta < 0)
+                      .slice(0, 3)
+                      .map((entry) => `${entry.id} ${entry.delta.toFixed(2)}`)
+                      .join(' · ') || '0'}
+                  </dd>
+                </div>
+              </dl>
+              {diff.severed.length > 0 && props.onTrace && (
+                <button
+                  type="button"
+                  className="secondary-button small severed"
+                  onClick={() => props.onTrace?.(diff.severed, 'broken')}
+                >
+                  <Route size={10} strokeWidth={1.8} aria-hidden /> {t('counterfactual.trace')}
+                </button>
+              )}
+            </>
+          )}
+        </div>
       </section>
 
       <section className="compare-synthesis" aria-label="Synthesis">
@@ -264,7 +358,7 @@ export function CaseComparison(props: CaseComparisonProps) {
                     : 'The deterministic archive synthesizer uses only the curated dossier.'
                 }
               >
-                {answer.mode === 'oracle' ? 'Live Synthesis' : 'Grounded Archive Fallback'}
+                {answer.mode === 'oracle' ? t('provenance.live') : t('provenance.archiveFallback')}
               </span>
               <span className="case-answer-intent">{answer.intent}</span>
               {answer.citations.map((id) => (

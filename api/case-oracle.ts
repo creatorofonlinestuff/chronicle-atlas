@@ -533,6 +533,17 @@ function headerValue(headers: OracleRequest['headers'], name: string): string | 
   return undefined;
 }
 
+const PROVIDER_LOCALE_NAMES: Record<string, string> = {
+  en: 'English',
+  hi: 'Hindi (Devanagari)',
+};
+
+function localeName(value: unknown): string {
+  return typeof value === 'string' && value in PROVIDER_LOCALE_NAMES
+    ? PROVIDER_LOCALE_NAMES[value]
+    : PROVIDER_LOCALE_NAMES.en;
+}
+
 function buildPrompt(body: Record<string, unknown>, context: string, allowed: string[]): string {
   const question = text(body.question).slice(0, 500);
   return [
@@ -544,6 +555,7 @@ function buildPrompt(body: Record<string, unknown>, context: string, allowed: st
     '- Distinguish evidence from interpretation; name competing historiographical readings when they exist.',
     '- For counterfactuals, be explicit that you are offering a bounded interpretation, not a prediction.',
     '- If CONTEXT cannot answer the question, say exactly what is missing instead of guessing.',
+    `- Write the answer in ${localeName(body.locale)}; keep [CS:id] citation tokens unchanged.`,
     `Allowed citations: ${allowed.join(', ')}`,
     'Return strict JSON: {"answer": "<3-6 sentences with citations>"}.',
     '',

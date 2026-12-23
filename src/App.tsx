@@ -522,7 +522,7 @@ export default function App() {
     setFlyTarget({ lon: study.coord.lon, lat: study.coord.lat, zoom: 4.8, key: Date.now() });
   }, []);
 
-  const traceCausalChain = useCallback((edges: CausalEdge[]) => {
+  const traceCausalChain = useCallback((edges: CausalEdge[], mode: 'causal' | 'broken' = 'causal') => {
     setCausalTrace(
       edges.flatMap((edge) => {
         const from = CASE_STUDY_INDEX_BY_ID[edge.from];
@@ -531,7 +531,7 @@ export default function App() {
         return [
           {
             id: `${edge.type}:${edge.from}->${edge.to}`,
-            type: edge.type,
+            type: mode === 'broken' ? 'SEVERED' : edge.type,
             coordinates: greatCircleArc({ lon: from.lon, lat: from.lat }, { lon: to.lon, lat: to.lat }),
           },
         ];
@@ -1616,6 +1616,7 @@ export default function App() {
             stressEvents={stressEvents}
             comparePair={casePair}
             edgeTypes={edgeTypes}
+            locale={locale}
             onEdgeTypes={setEdgeTypes}
             onComparePair={setCasePair}
             onTrace={traceCausalChain}

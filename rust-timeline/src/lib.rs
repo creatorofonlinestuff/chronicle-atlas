@@ -253,6 +253,69 @@ pub fn causal_cycle(node_count: usize, edges: &[KernelEdge], start: u32) -> Opti
     visit(start, &usable, &mut on_stack, &mut done, &mut stack)
 }
 
+/// Nodes reachable from `origin` on the undirected projection, ascending.
+pub fn reachable_ids(node_count: usize, edges: &[KernelEdge], origin: u32) -> Vec<u32> {
+    if origin as usize >= node_count {
+        return Vec::new();
+    }
+    let mut adjacency = vec![Vec::<u32>::new(); node_count];
+    for edge in edges {
+        if edge.from as usize >= node_count || edge.to as usize >= node_count {
+            continue;
+        }
+        adjacency[edge.from as usize].push(edge.to);
+        adjacency[edge.to as usize].push(edge.from);
+    }
+    for list in &mut adjacency {
+        list.sort_unstable();
+        list.dedup();
+    }
+    let mut seen = vec![false; node_count];
+    seen[origin as usize] = true;
+    let mut queue = vec![origin];
+    let mut cursor = 0;
+    while cursor < queue.len() {
+        let current = queue[cursor] as usize;
+        cursor += 1;
+        for next in &adjacency[current] {
+            if !seen[*next as usize] {
+                seen[*next as usize] = true;
+                queue.push(*next);
+            }
+        }
+    }
+    (0..node_count as u32).filter(|index| seen[*index as usize]).collect()
+}
+
+/// Component-size product when severing one edge disconnects its endpoints.
+pub fn edge_criticality(node_count: usize, edges: &[KernelEdge], from: u32, to: u32) -> u32 {
+    if from == to || from as usize >= node_count || to as usize >= node_count {
+        return 0;
+    }
+    let mut removed = false;
+    let kept: Vec<KernelEdge> = edges
+        .iter()
+        .copied()
+        .filter(|edge| {
+            if !removed && ((edge.from == from && edge.to == to) || (edge.from == to && edge.to == from)) {
+                removed = true;
+                false
+            } else {
+                true
+            }
+        })
+        .collect();
+    if !removed {
+        return 0;
+    }
+    let left = reachable_ids(node_count, &kept, from);
+    let right = reachable_ids(node_count, &kept, to);
+    if right.contains(&from) {
+        return 0;
+    }
+    (left.len() * right.len()) as u32
+}
+
 /// Indices of point events whose year lies in the inclusive range.
 /// The range is normalised, so `(1991, -2600)` is the same interval.
 pub fn events_in_range(events: &[f64], start: f64, end: f64) -> Vec<u32> {
@@ -1360,6 +1423,50 @@ mod tests {
             let expected: Vec<u32> = query["expected"].as_array().unwrap().iter().map(|v| v.as_u64().unwrap() as u32).collect();
             assert_eq!(lod_visible(&years, &lons, &lats, &importance, year, bbox, zoom), expected, "zoom {zoom}");
         }
+
+        let cf = &value["counterfactual"];
+        let cf_nodes: Vec<&str> = cf["nodes"].as_array().unwrap().iter().map(|n| n.as_str().unwrap()).collect();
+        let cf_index = |name: &str| cf_nodes.iter().position(|node| *node == name).expect(name) as u32;
+        let cf_edges: Vec<KernelEdge> = cf["edges"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|edge| KernelEdge {
+                from: cf_index(edge["from"].as_str().unwrap()),
+                to: cf_index(edge["to"].as_str().unwrap()),
+                weight: edge["weight"].as_f64().unwrap(),
+            })
+            .collect();
+        let expected_nodes = |key: &str| -> Vec<u32> {
+            cf[key].as_array().unwrap().iter().map(|node| cf_index(node.as_str().unwrap())).collect()
+        };
+        assert_eq!(
+            reachable_ids(cf_nodes.len(), &cf_edges, cf_index(cf["origin"].as_str().unwrap())),
+            expected_nodes("expected_reachable_before")
+        );
+        let severed = &cf["severed"];
+        let (severed_from, severed_to) = (
+            cf_index(severed["from"].as_str().unwrap()),
+            cf_index(severed["to"].as_str().unwrap()),
+        );
+        let kept: Vec<KernelEdge> = cf_edges
+            .iter()
+            .copied()
+            .filter(|edge| !((edge.from == severed_from && edge.to == severed_to) || (edge.from == severed_to && edge.to == severed_from)))
+            .collect();
+        assert_eq!(
+            reachable_ids(cf_nodes.len(), &kept, cf_index(cf["origin"].as_str().unwrap())),
+            expected_nodes("expected_reachable_after")
+        );
+        assert_eq!(
+            edge_criticality(cf_nodes.len(), &cf_edges, severed_from, severed_to),
+            cf["expected_criticality"].as_u64().unwrap() as u32
+        );
+        let non = &cf["non_critical"];
+        assert_eq!(
+            edge_criticality(cf_nodes.len(), &cf_edges, cf_index(non["from"].as_str().unwrap()), cf_index(non["to"].as_str().unwrap())),
+            0
+        );
     }
 
     #[test]

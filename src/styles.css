@@ -7877,3 +7877,66 @@ select:focus-visible {
   font-size: 10px;
   color: var(--muted);
 }
+
+/* Counterfactual perturbation lens ---------------------------------------- */
+.compare-counterfactual {
+  display: grid;
+  gap: 8px;
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line-soft);
+}
+
+.compare-counterfactual-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.counterfactual-edges {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.counterfactual-edges li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+}
+
+.counterfactual-edge-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.counterfactual-readout {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 8px;
+  margin: 0;
+}
+
+.counterfactual-readout dt {
+  font-size: 9px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.counterfactual-readout dd {
+  margin: 2px 0 0;
+  font-size: 12px;
+}
+
+.secondary-button.severed {
+  border-color: var(--gold);
+  color: var(--gold);
+}

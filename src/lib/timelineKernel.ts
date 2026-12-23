@@ -179,3 +179,60 @@ export function causalCycle(
   };
   return visit(start);
 }
+
+/**
+ * Nodes reachable from `origin` on the undirected projection, in the input
+ * node order. Mirrors `reachable_ids` in Rust, Python and Go.
+ */
+export function reachableIds(
+  nodes: readonly string[],
+  edges: readonly KernelEdge[],
+  origin: string,
+): string[] {
+  const known = new Set(nodes);
+  if (!known.has(origin)) return [];
+  const adjacency = new Map<string, Set<string>>(nodes.map((node) => [node, new Set<string>()]));
+  for (const edge of edges) {
+    if (!known.has(edge.from) || !known.has(edge.to)) continue;
+    adjacency.get(edge.from)?.add(edge.to);
+    adjacency.get(edge.to)?.add(edge.from);
+  }
+  const seen = new Set<string>([origin]);
+  const queue: string[] = [origin];
+  while (queue.length) {
+    const current = queue.shift() as string;
+    for (const next of [...(adjacency.get(current) ?? [])].sort()) {
+      if (seen.has(next)) continue;
+      seen.add(next);
+      queue.push(next);
+    }
+  }
+  return nodes.filter((node) => seen.has(node));
+}
+
+/**
+ * Component-size product when severing one edge disconnects its endpoints,
+ * or 0 when the edge is absent or redundant. Mirrors the other three runtimes.
+ */
+export function edgeCriticality(
+  nodes: readonly string[],
+  edges: readonly KernelEdge[],
+  from: string,
+  to: string,
+): number {
+  const known = new Set(nodes);
+  if (!known.has(from) || !known.has(to) || from === to) return 0;
+  let removed = false;
+  const kept = edges.filter((edge) => {
+    if (removed) return true;
+    const match = (edge.from === from && edge.to === to) || (edge.from === to && edge.to === from);
+    if (!match) return true;
+    removed = true;
+    return false;
+  });
+  if (!removed) return 0;
+  const fromSide = reachableIds(nodes, kept, from);
+  const toSide = reachableIds(nodes, kept, to);
+  if (toSide.includes(from)) return 0;
+  return fromSide.length * toSide.length;
+}

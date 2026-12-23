@@ -76,5 +76,23 @@
       { "zoom": 6, "expected": [1, 2, 3, 6] },
       { "zoom": 8, "expected": [0, 1, 2, 3, 6] }
     ]
+  },
+  "counterfactual": {
+    "note": "Causal paths traverse edges in either direction, so reachability is computed on the undirected projection. Criticality is the product of the two component sizes when severing the edge disconnects them.",
+    "nodes": ["a", "b", "c", "d", "e"],
+    "edges": [
+      { "from": "a", "to": "b", "weight": 2.5 },
+      { "from": "b", "to": "c", "weight": 1 },
+      { "from": "a", "to": "c", "weight": 5 },
+      { "from": "c", "to": "d", "weight": 2 },
+      { "from": "d", "to": "b", "weight": 0.5 },
+      { "from": "d", "to": "e", "weight": 1 }
+    ],
+    "origin": "a",
+    "severed": { "from": "d", "to": "e" },
+    "expected_reachable_before": ["a", "b", "c", "d", "e"],
+    "expected_reachable_after": ["a", "b", "c", "d"],
+    "expected_criticality": 4,
+    "non_critical": { "from": "c", "to": "d" }
   }
 }

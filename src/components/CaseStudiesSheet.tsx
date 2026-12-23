@@ -13,6 +13,7 @@ import {
 import type { KnowledgeDossier } from '../lib/historicalKnowledge';
 import type { StressEvent } from '../lib/stressBenchmark';
 import type { CausalEdge, CausalEdgeType } from '../lib/causalGraph';
+import type { Locale } from '../i18n';
 import {
   clusterLanes,
   createZeroCopyTimeline,
@@ -46,9 +47,10 @@ interface CaseStudiesSheetProps {
   /** Deep-linked comparison pair. */
   comparePair?: [string, string] | null;
   edgeTypes?: CausalEdgeType[];
+  locale?: Locale;
   onEdgeTypes?: (types: CausalEdgeType[]) => void;
   onComparePair?: (pair: [string, string] | null) => void;
-  onTrace?: (edges: CausalEdge[]) => void;
+  onTrace?: (edges: CausalEdge[], mode?: 'causal' | 'broken') => void;
   onYear: (year: number) => void;
   onTheme: (theme: CaseStudyTheme | 'all') => void;
   onSelect: (id: string | null) => void;
@@ -438,6 +440,7 @@ export function CaseStudiesSheet(props: CaseStudiesSheetProps) {
                   ((selected?.id ?? 'plassey') === 'constantinople-1453' ? 'meiji' : 'constantinople-1453')
                 }
                 online={props.online}
+                locale={props.locale}
                 edgeTypes={props.edgeTypes}
                 onEdgeTypes={props.onEdgeTypes}
                 onPairChange={props.onComparePair}
@@ -452,6 +455,7 @@ export function CaseStudiesSheet(props: CaseStudiesSheetProps) {
               <CaseStudyAnalysis
                 study={selected}
                 studies={studies}
+                locale={props.locale}
                 dossier={props.dossier}
                 dossierLoading={props.dossierLoading}
                 onFetchDossier={props.onFetchDossier}

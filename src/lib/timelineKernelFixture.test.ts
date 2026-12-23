@@ -1,6 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import fixture from '../../tests/fixtures/timeline_kernel.json';
-import { causalCycle, elapsedYears, haversineKm, lodVisible, weightedShortestPath } from './timelineKernel';
+import {
+  causalCycle,
+  edgeCriticality,
+  elapsedYears,
+  haversineKm,
+  lodVisible,
+  reachableIds,
+  weightedShortestPath,
+} from './timelineKernel';
 import { clusterLanes, eventsInRange, intervalsInRange } from './wasmTimeline';
 
 function pointInRing(point: [number, number], ring: [number, number][]): boolean {
@@ -80,6 +88,23 @@ describe('shared cross-language timeline fixture (TypeScript)', () => {
     for (const query of lod.queries) {
       expect(lodVisible(events, lod.year, bbox, query.zoom), `zoom ${query.zoom}`).toEqual(query.expected);
     }
+  });
+
+  it('matches counterfactual reachability and bridge criticality', () => {
+    const cf = fixture.counterfactual;
+    expect(reachableIds(cf.nodes, cf.edges, cf.origin)).toEqual(cf.expected_reachable_before);
+    const kept = cf.edges.filter(
+      (edge) =>
+        !(
+          (edge.from === cf.severed.from && edge.to === cf.severed.to) ||
+          (edge.from === cf.severed.to && edge.to === cf.severed.from)
+        ),
+    );
+    expect(reachableIds(cf.nodes, kept, cf.origin)).toEqual(cf.expected_reachable_after);
+    expect(edgeCriticality(cf.nodes, cf.edges, cf.severed.from, cf.severed.to)).toBe(
+      cf.expected_criticality,
+    );
+    expect(edgeCriticality(cf.nodes, cf.edges, cf.non_critical.from, cf.non_critical.to)).toBe(0);
   });
 
   it('matches the π and point-in-polygon numeric fixtures', () => {

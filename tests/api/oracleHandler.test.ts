@@ -224,6 +224,21 @@ describe('case oracle handler', () => {
     expect(String((state.body as { note: string }).note)).toContain('45 second oracle budget expired');
   });
 
+  it('passes the active locale into the prompt and sanitises unknown locales', async () => {
+    const promptFor = async (locale: string): Promise<string> => {
+      const fetchImpl = vi.fn(async () => fetchResponse(200, geminiPayload(VALID_ANSWER)));
+      const { res } = capture();
+      await handleOracle(post({ context: CONTEXT, allowedCitations: ALLOWED, locale }), res, {
+        env: { GEMINI_API_KEY: 'g'.repeat(20) },
+        fetchImpl: fetchImpl as unknown as typeof fetch,
+      });
+      const init = (fetchImpl.mock.calls[0] as unknown[])[1] as { body: string };
+      return (JSON.parse(init.body) as { contents: { parts: { text: string }[] }[] }).contents[0].parts[0].text;
+    };
+    expect(await promptFor('hi')).toContain('Write the answer in Hindi');
+    expect(await promptFor('fr')).toContain('Write the answer in English');
+  });
+
   it('retries a 429 inside the provider adapter', async () => {
     const fetchImpl = vi
       .fn()
