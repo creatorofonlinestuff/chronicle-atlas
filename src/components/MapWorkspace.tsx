@@ -76,6 +76,8 @@ interface MapWorkspaceProps {
   historicalPlaces?: HistoricalPlace[];
   /** Great-circle influence arcs for the selected case's Meanwhile links. */
   historicalArcs?: { id: string; kind: string; coordinates: [number, number][] }[];
+  /** Multi-hop causal chain arcs traced from the comparison matrix. */
+  causalTrace?: { id: string; type: string; coordinates: [number, number][] }[];
   /** Hide the base style's modern political boundaries while the historical overlay is active. */
   hideModernBoundaries?: boolean;
   /**
@@ -482,6 +484,58 @@ export function MapWorkspace(props: MapWorkspaceProps) {
 
   useEffect(() => {
     const map = refs.current.map;
+    if (!map || !refs.current.loaded) return;
+    const features = (props.causalTrace ?? []).map((arc) => ({
+      type: 'Feature' as const,
+      properties: { id: arc.id, type: arc.type },
+      geometry: { type: 'LineString' as const, coordinates: arc.coordinates },
+    }));
+    setSourceData(map, 'causal-trace', { type: 'FeatureCollection', features });
+  }, [props.causalTrace, mapReady]);
+
+  useEffect(() => {
+    const map = refs.current.map;
+    if (!map || !refs.current.loaded) return;
+    const arcs = props.causalTrace ?? [];
+    if (!arcs.length) {
+      setSourceData(map, 'causal-trace-ticks', EMPTY_FC);
+      return;
+    }
+    let raf = 0;
+    let phase = 0;
+    let last = performance.now();
+    let lastPush = 0;
+    const tick = (now: number) => {
+      const dt = Math.min(250, now - last) / 1000;
+      last = now;
+      phase = (phase + dt * 0.22) % 1;
+      if (now - lastPush > 90) {
+        lastPush = now;
+        const features = arcs.flatMap((arc, index) => {
+          const point = pointAlongLine(arc.coordinates, (phase + index * 0.13) % 1);
+          return point
+            ? [
+                {
+                  type: 'Feature' as const,
+                  properties: { type: arc.type },
+                  geometry: { type: 'Point' as const, coordinates: point },
+                },
+              ]
+            : [];
+        });
+        setSourceData(map, 'causal-trace-ticks', { type: 'FeatureCollection', features });
+      }
+      raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => {
+      cancelAnimationFrame(raf);
+      setSourceData(map, 'causal-trace-ticks', EMPTY_FC);
+    };
+  }, [props.causalTrace, mapReady]);
+
+  useEffect(() => {
+    const map = refs.current.map;
     if (!map) return;
     refs.current.placeMarkers.forEach((marker) => marker.remove());
     refs.current.placeMarkers = [];
@@ -681,6 +735,8 @@ function setSources(map: MLMap): void {
   addSource('fog-heatmap', EMPTY_FC);
   addSource('historical-boundaries', EMPTY_FC);
   addSource('case-arcs', EMPTY_FC);
+  addSource('causal-trace', EMPTY_FC);
+  addSource('causal-trace-ticks', EMPTY_FC);
   if (!map.getSource('case-studies')) {
     map.addSource('case-studies', {
       type: 'geojson',
@@ -962,6 +1018,36 @@ function setSources(map: MLMap): void {
       'line-width': 1.2,
       'line-dasharray': [2, 2],
       'line-opacity': 0.7,
+    },
+  });
+  addLayer({
+    id: 'causal-trace-line',
+    type: 'line',
+    source: 'causal-trace',
+    paint: {
+      'line-color': [
+        'match',
+        ['get', 'type'],
+        'TRIGGERED', '#9A3412',
+        'TRADE_LINKED', '#B45309',
+        'SUZERAINTY_SHIFT', '#6B1D2F',
+        'PARALLEL_DEVELOPMENT', '#2F5D6B',
+        '#7C5E3B',
+      ],
+      'line-width': 2,
+      'line-opacity': 0.9,
+    },
+  });
+  addLayer({
+    id: 'causal-trace-ticks',
+    type: 'circle',
+    source: 'causal-trace-ticks',
+    paint: {
+      'circle-color': '#E5A93C',
+      'circle-radius': 3,
+      'circle-opacity': 0.95,
+      'circle-stroke-color': '#3B0A18',
+      'circle-stroke-width': 0.6,
     },
   });
   addLayer({

@@ -9,7 +9,8 @@ import App from './App';
 
 describe('Chronicle · Atlas app shell', () => {
   beforeEach(() => {
-    window.history.replaceState(null, '', '#/');
+    // Reset the whole URL, including any deep-link query left by a previous test.
+    window.history.replaceState(null, '', '/');
     window.localStorage.clear();
   });
 

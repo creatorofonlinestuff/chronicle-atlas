@@ -1,9 +1,16 @@
-import { useMemo, useState } from 'react';
-import { ArrowLeft, ArrowLeftRight, MapPin, Sparkles } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
+import { ArrowLeft, ArrowLeftRight, MapPin, Route, Sparkles } from 'lucide-react';
 import type { CaseStudy } from '../data/caseStudies';
 import { THEME_META, formatHistoricalSpan } from '../data/caseStudies';
 import { compareCaseStudies } from '../lib/caseComparison';
-import { buildCausalGraph, causalPath } from '../lib/causalGraph';
+import {
+  CAUSAL_EDGE_TYPES,
+  buildCausalGraph,
+  causalPath,
+  filteredCausalPath,
+  type CausalEdge,
+  type CausalEdgeType,
+} from '../lib/causalGraph';
 import { askHistorian, type HistorianAnswer } from '../lib/historian';
 
 interface CaseComparisonProps {
@@ -11,6 +18,10 @@ interface CaseComparisonProps {
   initialA: string;
   initialB: string;
   online: boolean;
+  edgeTypes?: CausalEdgeType[];
+  onEdgeTypes?: (types: CausalEdgeType[]) => void;
+  onPairChange?: (pair: [string, string]) => void;
+  onTrace?: (edges: CausalEdge[]) => void;
   onBack: () => void;
   onFly: (study: CaseStudy) => void;
 }
@@ -61,10 +72,27 @@ export function CaseComparison(props: CaseComparisonProps) {
   const b = props.studies.find((study) => study.id === bId) ?? props.studies[1];
   const comparison = useMemo(() => compareCaseStudies(a, b), [a, b]);
   const graph = useMemo(() => buildCausalGraph(props.studies), [props.studies]);
+  const activeTypes = props.edgeTypes?.length ? props.edgeTypes : [...CAUSAL_EDGE_TYPES];
   const directEdges = graph.edges.filter(
-    (edge) => (edge.from === a.id && edge.to === b.id) || (edge.from === b.id && edge.to === a.id),
+    (edge) =>
+      activeTypes.includes(edge.type) &&
+      ((edge.from === a.id && edge.to === b.id) || (edge.from === b.id && edge.to === a.id)),
   );
-  const path = useMemo(() => causalPath(graph, a.id, b.id), [graph, a.id, b.id]);
+  const path = useMemo(() => {
+    if (activeTypes.length === CAUSAL_EDGE_TYPES.length) return causalPath(graph, a.id, b.id);
+    return filteredCausalPath(graph, a.id, b.id, activeTypes)?.edges ?? null;
+  }, [graph, a.id, b.id, activeTypes]);
+  useEffect(() => {
+    props.onPairChange?.([a.id, b.id]);
+    // Only the pair is shareable state; the callback is stable in App.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [a.id, b.id]);
+  const toggleType = (type: CausalEdgeType) => {
+    const next = activeTypes.includes(type)
+      ? activeTypes.filter((entry) => entry !== type)
+      : [...activeTypes, type];
+    props.onEdgeTypes?.(next.length ? next : [...CAUSAL_EDGE_TYPES]);
+  };
 
   const compare = async () => {
     setBusy(true);
@@ -167,6 +195,22 @@ export function CaseComparison(props: CaseComparisonProps) {
           &mdash; not a causal score. Elapsed years use historical numbering with no year zero.
         </p>
         <div className="compare-graph">
+          <div className="compare-graph-filters" role="group" aria-label="Filter causal edges by type">
+            {CAUSAL_EDGE_TYPES.map((type) => {
+              const active = activeTypes.includes(type);
+              return (
+                <button
+                  key={type}
+                  type="button"
+                  className={`chip tiny ${active ? 'active' : ''}`}
+                  aria-pressed={active}
+                  onClick={() => toggleType(type)}
+                >
+                  {type.replaceAll('_', ' ').toLowerCase()}
+                </button>
+              );
+            })}
+          </div>
           <p>
             <b>Causal graph</b>{' '}
             {directEdges.length
@@ -178,6 +222,11 @@ export function CaseComparison(props: CaseComparisonProps) {
               ? `Shortest typed path: ${path.map((edge) => edge.type).join(' \u2192 ')}.`
               : 'No connected path in the current graph; the comparison remains analytical.'}
           </p>
+          {path && path.length > 0 && props.onTrace && (
+            <button type="button" className="secondary-button small" onClick={() => props.onTrace?.(path)}>
+              <Route size={10} strokeWidth={1.8} aria-hidden /> Trace causal chain on the map
+            </button>
+          )}
         </div>
       </section>
 

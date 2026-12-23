@@ -50,6 +50,8 @@ import type { WasmTimelineModule } from './lib/wasmTimeline';
 import { generateStressEvents, validStressEvents } from './lib/stressBenchmark';
 import { choicesFromShare, encodeState, parseHash, shareUrl } from './lib/encode';
 import { greatCircleArc, haversineKm } from './lib/geo';
+import { mergeDeepLink, parseDeepLink } from './lib/deepLink';
+import { CAUSAL_EDGE_TYPES, type CausalEdge, type CausalEdgeType } from './lib/causalGraph';
 import { buildBroadsheet } from './lib/broadsheet';
 import { createNote, noteStore, type ChronicleNote } from './lib/notes';
 import { defaultSession, sessionStore, type CameraState, type SessionSnapshot } from './lib/session';
@@ -166,6 +168,13 @@ interface OracleResponse {
 
 export default function App() {
   const [boot] = useState(readBoot);
+  const [deepLink] = useState(() =>
+    parseDeepLink(typeof window !== 'undefined' ? window.location.search : '', {
+      caseIds: new Set(Object.keys(CASE_STUDY_BY_ID)),
+      minYear: -2600,
+      maxYear: 1991,
+    }),
+  );
   const [scenarioId, setScenarioId] = useState(boot.scenarioId);
   const [year, setYearState] = useState(boot.year);
   const [path, setPath] = useState<DecisionChoice[]>(boot.path);
@@ -175,10 +184,17 @@ export default function App() {
   const [openDecision, setOpenDecision] = useState<Decision | null>(null);
   const [panel, setPanel] = useState<
     'scenarios' | 'branches' | 'warroom' | 'models' | 'archive' | 'strategy' | 'era' | 'shocks' | 'builder' | 'cases' | null
-  >(null);
-  const [caseYear, setCaseYear] = useState(1453);
+  >(deepLink.a ? 'cases' : null);
+  const [caseYear, setCaseYear] = useState(deepLink.year ?? 1453);
   const [caseTheme, setCaseTheme] = useState<CaseStudyTheme | 'all'>('all');
-  const [selectedCaseId, setSelectedCaseId] = useState<string | null>(null);
+  const [selectedCaseId, setSelectedCaseId] = useState<string | null>(deepLink.a ?? null);
+  const [casePair, setCasePair] = useState<[string, string] | null>(
+    deepLink.a && deepLink.b ? [deepLink.a, deepLink.b] : null,
+  );
+  const [edgeTypes, setEdgeTypes] = useState<CausalEdgeType[]>(deepLink.edges ?? [...CAUSAL_EDGE_TYPES]);
+  const [causalTrace, setCausalTrace] = useState<
+    { id: string; type: string; coordinates: [number, number][] }[]
+  >([]);
   const [historicalBorders, setHistoricalBorders] = useState(false);
   const [boundaryResult, setBoundaryResult] = useState<BoundaryResult | null>(null);
   const [boundaryLoading, setBoundaryLoading] = useState(false);
@@ -200,7 +216,7 @@ export default function App() {
   const [monsoon, setMonsoon] = useState<Monsoon>(boot.monsoon);
   const [dams, setDams] = useState<string[]>(boot.dams);
   const [gauge, setGauge] = useState<Gauge | 'auto'>(boot.gauge);
-  const [camera, setCamera] = useState<CameraState | null>(boot.camera);
+  const [camera, setCamera] = useState<CameraState | null>(deepLink.camera ?? boot.camera);
   const [diploFixed, setDiploFixed] = useState<Record<string, DiploAction>>({});
   const [compareKeys, setCompareKeys] = useState<string[]>([]);
   const [flyTarget, setFlyTarget] = useState<{ lon: number; lat: number; zoom?: number; key: number } | null>(null);
@@ -446,6 +462,23 @@ export default function App() {
     setFlyTarget({ lon: study.coord.lon, lat: study.coord.lat, zoom: 4.8, key: Date.now() });
   }, []);
 
+  const traceCausalChain = useCallback((edges: CausalEdge[]) => {
+    setCausalTrace(
+      edges.flatMap((edge) => {
+        const from = CASE_STUDY_BY_ID[edge.from];
+        const to = CASE_STUDY_BY_ID[edge.to];
+        if (!from || !to) return [];
+        return [
+          {
+            id: `${edge.type}:${edge.from}->${edge.to}`,
+            type: edge.type,
+            coordinates: greatCircleArc(from.coord, to.coord),
+          },
+        ];
+      }),
+    );
+  }, []);
+
   const runRecon = useCallback(
     (action: ReconActionId) => {
       const contact = observeTruth(action, enemyTruth, `${scenario.id}:${recon.epoch}:${action}`);
@@ -669,8 +702,17 @@ export default function App() {
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
-    window.history.replaceState(null, '', `#s=${encodeState(scenarioId, year, path)}`);
-  }, [scenarioId, year, path]);
+    const search = mergeDeepLink(window.location.search, {
+      // The case year is only meaningful in a deep link when a case is active.
+      year: selectedCaseId ? caseYear : undefined,
+      a: selectedCaseId ?? undefined,
+      b: casePair?.[1],
+      edges: edgeTypes,
+      camera: camera ?? undefined,
+    });
+    const hash = `#s=${encodeState(scenarioId, year, path)}`;
+    window.history.replaceState(null, '', `${search ? `?${search}` : ''}${hash}`);
+  }, [scenarioId, year, path, caseYear, selectedCaseId, casePair, edgeTypes, camera]);
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -1283,7 +1325,7 @@ export default function App() {
           shockMode={shockMode}
           sandboxMode={scenario.sandbox ? sandboxMode : 'idle'}
           flyTarget={flyTarget}
-          initialCamera={boot.camera}
+          initialCamera={deepLink.camera ?? boot.camera}
           onCameraChange={setCamera}
           onHubClick={onHubClick}
           onDecisionClick={openDecisionFor}
@@ -1295,6 +1337,7 @@ export default function App() {
           historicalBoundaries={boundaryResult?.collection ?? null}
           historicalPlaces={historicalPlaces}
           historicalArcs={historicalArcs}
+          causalTrace={causalTrace}
           hideModernBoundaries={historicalBorders}
           paused={panel !== null}
           onMapReady={(handle) => {
@@ -1573,6 +1616,11 @@ export default function App() {
             online={import.meta.env.VITE_ORACLE_ENABLED === '1'}
             wasmTimeline={wasmTimeline}
             stressEvents={stressEvents}
+            comparePair={casePair}
+            edgeTypes={edgeTypes}
+            onEdgeTypes={setEdgeTypes}
+            onComparePair={setCasePair}
+            onTrace={traceCausalChain}
             onYear={setCaseYear}
             onTheme={setCaseTheme}
             onSelect={(id) => {

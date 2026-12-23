@@ -11,6 +11,7 @@ import {
 } from '../data/caseStudies';
 import type { KnowledgeDossier } from '../lib/historicalKnowledge';
 import type { StressEvent } from '../lib/stressBenchmark';
+import type { CausalEdge, CausalEdgeType } from '../lib/causalGraph';
 import {
   clusterLanes,
   createZeroCopyTimeline,
@@ -42,6 +43,12 @@ interface CaseStudiesSheetProps {
   wasmTimeline?: WasmTimelineModule | null;
   /** Synthetic events from ?stress=500, rendered as a separate benchmark band. */
   stressEvents?: StressEvent[];
+  /** Deep-linked comparison pair. */
+  comparePair?: [string, string] | null;
+  edgeTypes?: CausalEdgeType[];
+  onEdgeTypes?: (types: CausalEdgeType[]) => void;
+  onComparePair?: (pair: [string, string] | null) => void;
+  onTrace?: (edges: CausalEdge[]) => void;
   onYear: (year: number) => void;
   onTheme: (theme: CaseStudyTheme | 'all') => void;
   onSelect: (id: string | null) => void;
@@ -145,7 +152,7 @@ const CaseRegister = memo(function CaseRegister({
 
 export function CaseStudiesSheet(props: CaseStudiesSheetProps) {
   const [precision, setPrecision] = useState<'year' | 'decade'>('year');
-  const [compareOpen, setCompareOpen] = useState(false);
+  const [compareOpen, setCompareOpen] = useState(Boolean(props.comparePair));
   const cursorRef = useRef<HTMLSpanElement | null>(null);
   const lastCursorAt = useRef(0);
   const pendingYear = useRef<number | null>(null);
@@ -242,6 +249,10 @@ export function CaseStudiesSheet(props: CaseStudiesSheetProps) {
     if (narrow) document.querySelector<HTMLElement>('.case-sheet')?.scrollTo({ top: 0, behavior: 'auto' });
   }, [props.selectedId, compareOpen]);
 
+  useEffect(() => {
+    if (props.comparePair) setCompareOpen(true);
+  }, [props.comparePair]);
+
   return (
     <Sheet open={props.open} onOpenChange={(next) => { if (!next) props.onClose(); }}>
       <SheetContent
@@ -286,7 +297,11 @@ export function CaseStudiesSheet(props: CaseStudiesSheetProps) {
               type="button"
               className={`chip tiny ${compareOpen ? 'active' : ''}`}
               aria-pressed={compareOpen}
-              onClick={() => setCompareOpen((value) => !value)}
+              onClick={() => {
+                const next = !compareOpen;
+                setCompareOpen(next);
+                if (!next) props.onComparePair?.(null);
+              }}
               title="Compare two case studies side by side"
             >
               <ArrowLeftRight size={9} strokeWidth={1.8} aria-hidden /> Compare two
@@ -415,12 +430,20 @@ export function CaseStudiesSheet(props: CaseStudiesSheetProps) {
             {compareOpen ? (
               <CaseComparison
                 studies={props.studies}
-                initialA={selected?.id ?? 'plassey'}
+                initialA={props.comparePair?.[0] ?? selected?.id ?? 'plassey'}
                 initialB={
-                  (selected?.id ?? 'plassey') === 'constantinople-1453' ? 'meiji' : 'constantinople-1453'
+                  props.comparePair?.[1] ??
+                  ((selected?.id ?? 'plassey') === 'constantinople-1453' ? 'meiji' : 'constantinople-1453')
                 }
                 online={props.online}
-                onBack={() => setCompareOpen(false)}
+                edgeTypes={props.edgeTypes}
+                onEdgeTypes={props.onEdgeTypes}
+                onPairChange={props.onComparePair}
+                onTrace={props.onTrace}
+                onBack={() => {
+                  setCompareOpen(false);
+                  props.onComparePair?.(null);
+                }}
                 onFly={props.onFly}
               />
             ) : selected ? (
