@@ -256,6 +256,16 @@ export function CaseComparison(props: CaseComparisonProps) {
           <div className="case-answer">
             <p>{answer.answer}</p>
             <footer>
+              <span
+                className={`case-source-chip ${answer.mode === 'oracle' ? 'live' : 'offline'}`}
+                title={
+                  answer.provenance
+                    ? `Providers: ${answer.provenance.providers} · open breakers: ${answer.provenance.openBreakers} · pruned citations: ${answer.provenance.citationsPruned}`
+                    : 'The deterministic archive synthesizer uses only the curated dossier.'
+                }
+              >
+                {answer.mode === 'oracle' ? 'Live Synthesis' : 'Grounded Archive Fallback'}
+              </span>
               <span className="case-answer-intent">{answer.intent}</span>
               {answer.citations.map((id) => (
                 <span key={id} className="case-citation">

@@ -338,8 +338,19 @@ export function CaseStudyAnalysis(props: CaseStudyAnalysisProps) {
             <p className="kicker">AI Historian</p>
             <h3>Ask inside the evidence</h3>
           </div>
-          <span className={`case-source-chip ${answer?.mode === 'oracle' ? 'live' : 'offline'}`}>
-            {answer?.mode === 'oracle' ? 'Oracle · grounded' : 'Deterministic archive'}
+          <span
+            className={`case-source-chip ${answer?.mode === 'oracle' ? 'live' : 'offline'}`}
+            title={
+              answer?.provenance
+                ? `Providers: ${answer.provenance.providers} · open breakers: ${answer.provenance.openBreakers} · pruned citations: ${answer.provenance.citationsPruned}`
+                : 'The deterministic archive synthesizer uses only the curated dossier.'
+            }
+          >
+            {answer?.mode === 'oracle'
+              ? 'Live Synthesis'
+              : answer?.rejected
+                ? 'Grounded Archive Fallback'
+                : 'Deterministic Archive'}
           </span>
         </header>
         <p className="muted small">

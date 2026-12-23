@@ -7,7 +7,8 @@
  */
 import type { CaseStudy } from '../data/caseStudies';
 import { formatHistoricalSpan, formatHistoricalYear } from '../data/caseStudies';
-import { callJson } from './api';
+import { callJsonWithMeta } from './api';
+import { buildCausalGraph } from './causalGraph';
 import { historianContext } from './historicalKnowledge';
 
 export type HistorianIntent =
@@ -19,6 +20,13 @@ export type HistorianIntent =
   | 'source'
   | 'overview';
 
+export interface OracleProvenance {
+  source: 'oracle' | 'archive';
+  providers: string;
+  openBreakers: string;
+  citationsPruned: number;
+}
+
 export interface HistorianAnswer {
   answer: string;
   citations: string[];
@@ -26,6 +34,8 @@ export interface HistorianAnswer {
   grounded: boolean;
   intent: HistorianIntent;
   rejected?: string;
+  /** Response headers from the optional oracle call, for the provenance badge. */
+  provenance?: OracleProvenance;
 }
 
 export interface GroundingCheck {
@@ -248,25 +258,38 @@ export async function askHistorian(
   if (!options.online) return offline;
   const related = relevantStudies(study, question, all);
   const context = related.map((entry) => historianContext(entry)).join('\n\n');
-  const response = await callJson<OracleHistorianResponse>(
+  const relatedIds = new Set(related.map((entry) => entry.id));
+  const causalEdges = buildCausalGraph(all.length ? all : [study]).edges
+    .filter((edge) => edge.type === 'TRIGGERED' && relatedIds.has(edge.from) && relatedIds.has(edge.to))
+    .map((edge) => ({ from: edge.from, to: edge.to }));
+  const meta = await callJsonWithMeta<OracleHistorianResponse>(
     '/api/case-oracle',
     {
       caseStudyId: study.id,
       question: question.slice(0, 500),
       context: context.slice(0, 12000),
       allowedCitations: related.map((entry) => entry.id),
+      causalEdges,
     },
     55000,
   );
+  const response = meta.data;
+  const provenance: OracleProvenance = {
+    source: response?.source === 'oracle' ? 'oracle' : 'archive',
+    providers: meta.headers['x-oracle-providers'] ?? 'none',
+    openBreakers: meta.headers['x-oracle-open-breakers'] ?? 'none',
+    citationsPruned: Number(meta.headers['x-oracle-citations-pruned'] ?? 0) || 0,
+  };
   const answer = typeof response?.answer === 'string' ? response.answer.trim().slice(0, 2200) : '';
   if (!answer) {
     const note = typeof response?.note === 'string' ? response.note.trim().slice(0, 300) : '';
-    return note ? { ...offline, rejected: note } : offline;
+    return note ? { ...offline, rejected: note, provenance } : { ...offline, provenance };
   }
   const check = validateGroundedAnswer(answer, context, new Set(related.map((entry) => entry.id)));
   if (!check.ok) {
     return {
       ...offline,
+      provenance,
       rejected: `Oracle answer rejected: ${
         !check.hasCitation
           ? 'no citation'
@@ -282,5 +305,6 @@ export async function askHistorian(
     mode: 'oracle',
     grounded: true,
     intent: offline.intent,
+    provenance,
   };
 }
