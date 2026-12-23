@@ -536,6 +536,9 @@ function headerValue(headers: OracleRequest['headers'], name: string): string | 
 const PROVIDER_LOCALE_NAMES: Record<string, string> = {
   en: 'English',
   hi: 'Hindi (Devanagari)',
+  es: 'Spanish',
+  fr: 'French',
+  ar: 'Arabic',
 };
 
 function localeName(value: unknown): string {

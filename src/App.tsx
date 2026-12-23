@@ -37,7 +37,7 @@ import { choicesFromShare, encodeState, parseHash, shareUrl } from './lib/encode
 import { greatCircleArc, haversineKm } from './lib/geo';
 import { mergeDeepLink, parseDeepLink } from './lib/deepLink';
 import { CAUSAL_EDGE_TYPES, type CausalEdge, type CausalEdgeType } from './lib/causalGraph';
-import { type Locale } from './i18n';
+import { directionFor, localeFromParam, LOCALES, type Locale } from './i18n';
 import { createNote, noteStore, type ChronicleNote } from './lib/notes';
 import { defaultSession, sessionStore, type CameraState, type SessionSnapshot } from './lib/session';
 import { applyShocks, createShock, type Shock, type ShockType } from './lib/shocks';
@@ -640,6 +640,12 @@ export default function App() {
   useEffect(() => {
     setVisited((v) => (v.some((p) => pathKey(p) === activeKey) ? v : [...v, path]));
   }, [path, activeKey]);
+
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    document.documentElement.lang = locale;
+    document.documentElement.dir = directionFor(locale);
+  }, [locale]);
 
   useEffect(() => {
     if (!playing) return;
@@ -1273,15 +1279,19 @@ export default function App() {
           <span className="caret" aria-hidden>▾</span>
         </button>
         <div className="masthead-meta">
-          <button
-            type="button"
-            className="chip tiny"
-            onClick={() => setLocale((value) => (value === 'en' ? 'hi' : 'en'))}
-            aria-label="Switch language"
-            title="Language for the Phase 5 panels"
+          <select
+            className="chip tiny locale-select"
+            value={locale}
+            onChange={(event) => setLocale(localeFromParam(event.target.value))}
+            aria-label="Language"
+            title="Interface language"
           >
-            {locale === 'en' ? 'EN' : 'हि'}
-          </button>
+            {LOCALES.map((id) => (
+              <option key={id} value={id}>
+                {id.toUpperCase()}
+              </option>
+            ))}
+          </select>
           <span className="masthead-branch num">{path.length ? `${path.length} fork${path.length > 1 ? 's' : ''}` : 'recorded history'}</span>
           <span className="masthead-year num">{year}</span>
         </div>

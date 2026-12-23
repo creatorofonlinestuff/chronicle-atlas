@@ -8,9 +8,14 @@
  * translated interface.
  */
 
-export const LOCALES = ['en', 'hi'] as const;
+export const LOCALES = ['en', 'hi', 'es', 'fr', 'ar'] as const;
 export type Locale = (typeof LOCALES)[number];
 export const DEFAULT_LOCALE: Locale = 'en';
+export const RTL_LOCALES: ReadonlySet<Locale> = new Set<Locale>(['ar']);
+
+export function directionFor(locale: Locale): 'ltr' | 'rtl' {
+  return RTL_LOCALES.has(locale) ? 'rtl' : 'ltr';
+}
 
 const EN = {
   'provenance.live': 'Live Synthesis',
@@ -66,7 +71,85 @@ const HI: Record<MessageKey, string> = {
   'oracle.locale': 'उत्तर दें',
 };
 
-const DICTIONARIES: Record<Locale, Record<MessageKey, string>> = { en: EN, hi: HI };
+const ES: Record<MessageKey, string> = {
+  'provenance.live': 'Síntesis en vivo',
+  'provenance.archiveFallback': 'Respaldo documental fundamentado',
+  'provenance.deterministic': 'Archivo determinista',
+  'polity.inspector': 'Inspector de soberanías',
+  'polity.close': 'Cerrar inspector de soberanías',
+  'polity.overlapping': 'Reclamaciones superpuestas',
+  'polity.precision': 'Precisión fronteriza',
+  'polity.noMatch': 'Ninguna soberanía coincidente',
+  'polity.contemporaneous': 'Contemporáneo',
+  'polity.coordinate': 'Coordenada seleccionada',
+  'polity.relation.self': 'soberanía',
+  'polity.relation.suzerain': 'suzerano',
+  'polity.relation.partOf': 'parte de',
+  'counterfactual.title': 'Perturbaciones contrafactuales',
+  'counterfactual.sever': 'Cortar',
+  'counterfactual.restore': 'Restaurar todo',
+  'counterfactual.severed': 'Cortado',
+  'counterfactual.orphaned': 'Cascada huérfana',
+  'counterfactual.lostSupport': 'Resultados que pierden respaldo causal',
+  'counterfactual.betweennessShift': 'Cambio de intermediación',
+  'counterfactual.criticality': 'Criticidad de puente',
+  'counterfactual.trace': 'Trazar en el mapa',
+  'oracle.locale': 'Responder en',
+};
+
+const FR: Record<MessageKey, string> = {
+  'provenance.live': 'Synthèse en direct',
+  'provenance.archiveFallback': 'Repli sur les archives ancrées',
+  'provenance.deterministic': 'Archive déterministe',
+  'polity.inspector': "Inspecteur des entités politiques",
+  'polity.close': "Fermer l'inspecteur",
+  'polity.overlapping': 'Revendications superposées',
+  'polity.precision': 'Précision frontalière',
+  'polity.noMatch': 'Aucune entité correspondante',
+  'polity.contemporaneous': 'Contemporain',
+  'polity.coordinate': 'Coordonnée sélectionnée',
+  'polity.relation.self': 'entité',
+  'polity.relation.suzerain': 'suzerain',
+  'polity.relation.partOf': 'partie de',
+  'counterfactual.title': 'Perturbations contrefactuelles',
+  'counterfactual.sever': 'Couper',
+  'counterfactual.restore': 'Tout restaurer',
+  'counterfactual.severed': 'Coupé',
+  'counterfactual.orphaned': 'Cascade orpheline',
+  'counterfactual.lostSupport': 'Conséquences perdant leur appui causal',
+  'counterfactual.betweennessShift': "Variation d'intermédiarité",
+  'counterfactual.criticality': 'Criticité de pont',
+  'counterfactual.trace': 'Tracer sur la carte',
+  'oracle.locale': 'Répondre en',
+};
+
+const AR: Record<MessageKey, string> = {
+  'provenance.live': 'تركيب مباشر',
+  'provenance.archiveFallback': 'رجوع إلى الأرشيف الموثق',
+  'provenance.deterministic': 'أرشيف حتمي',
+  'polity.inspector': 'مفتش الكيانات السياسية',
+  'polity.close': 'إغلاق المفتش',
+  'polity.overlapping': 'مطالبات متداخلة',
+  'polity.precision': 'دقة الحدود',
+  'polity.noMatch': 'لا يوجد كيان مطابق',
+  'polity.contemporaneous': 'معاصر',
+  'polity.coordinate': 'الإحداثيات المحددة',
+  'polity.relation.self': 'كيان',
+  'polity.relation.suzerain': 'دولة حماية',
+  'polity.relation.partOf': 'جزء من',
+  'counterfactual.title': 'اضطرابات مضادة للواقع',
+  'counterfactual.sever': 'قطع',
+  'counterfactual.restore': 'استعادة الكل',
+  'counterfactual.severed': 'مقطوع',
+  'counterfactual.orphaned': 'تسلسل يتيم',
+  'counterfactual.lostSupport': 'نتائج تفقد الدعم السببي',
+  'counterfactual.betweennessShift': 'تحول الوساطة',
+  'counterfactual.criticality': 'أهمية الجسر',
+  'counterfactual.trace': 'تتبع على الخريطة',
+  'oracle.locale': 'أجب بـ',
+};
+
+const DICTIONARIES: Record<Locale, Record<MessageKey, string>> = { en: EN, hi: HI, es: ES, fr: FR, ar: AR };
 
 export function translate(locale: Locale, key: MessageKey): string {
   return DICTIONARIES[locale]?.[key] ?? EN[key];

@@ -236,7 +236,9 @@ describe('case oracle handler', () => {
       return (JSON.parse(init.body) as { contents: { parts: { text: string }[] }[] }).contents[0].parts[0].text;
     };
     expect(await promptFor('hi')).toContain('Write the answer in Hindi');
-    expect(await promptFor('fr')).toContain('Write the answer in English');
+    expect(await promptFor('ar')).toContain('Write the answer in Arabic');
+    expect(await promptFor('fr')).toContain('Write the answer in French');
+    expect(await promptFor('de')).toContain('Write the answer in English');
   });
 
   it('retries a 429 inside the provider adapter', async () => {

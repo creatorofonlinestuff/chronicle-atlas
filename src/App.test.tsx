@@ -21,7 +21,7 @@ describe('Chronicle · Atlas app shell', () => {
     expect(screen.getByRole('heading', { name: /Chronicle · Atlas/ })).toBeInTheDocument();
     expect(await screen.findByTestId('map-workspace')).toBeInTheDocument();
     expect(screen.getByText('Grand Trunk Road & Subcontinental Trade')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Era & Timeline' }));
+    fireEvent.click(screen.getByRole('button', { name: /Era & Timeline/ }));
     expect(await screen.findByRole('slider', { name: 'Year' })).toBeInTheDocument();
     expect(screen.getByText('Fiedler λ₂')).toBeInTheDocument();
     expect(screen.getByText('Turchin PSI')).toBeInTheDocument();
@@ -42,7 +42,7 @@ describe('Chronicle · Atlas app shell', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Shock off' }));
     expect(screen.getByRole('button', { name: 'Shock on' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Broadsheet' })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Era & Timeline' }));
+    fireEvent.click(screen.getByRole('button', { name: /Era & Timeline/ }));
     fireEvent.click(await screen.findByRole('button', { name: '10x' }));
     expect(screen.getByRole('button', { name: '10x' })).toHaveClass('active');
   });
@@ -54,13 +54,13 @@ describe('Chronicle · Atlas app shell', () => {
     const enterButtons = screen.getAllByRole('button', { name: /Enter timeline|Return to timeline/ });
     fireEvent.click(enterButtons[1]);
     expect(screen.queryByRole('heading', { name: 'Choose a timeline' })).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Era & Timeline' }));
+    fireEvent.click(screen.getByRole('button', { name: /Era & Timeline/ }));
     expect(await screen.findByRole('slider', { name: 'Year' })).toHaveValue('1940');
   });
 
   it('opens a decision, forks the branch, and files a dispatch', async () => {
     const { container } = render(<App />);
-    fireEvent.click(screen.getByRole('button', { name: 'Era & Timeline' }));
+    fireEvent.click(screen.getByRole('button', { name: /Era & Timeline/ }));
     fireEvent.click(await screen.findByRole('button', { name: /Decision 1560/ }));
     const decision = await screen.findByRole('dialog', { name: /The Caravanserai Charter/ });
     fireEvent.click(within(decision).getByRole('button', { name: /Concentrate customs at imperial qila/ }));
@@ -73,7 +73,7 @@ describe('Chronicle · Atlas app shell', () => {
 
   it('switches monsoon conditions from the war room', async () => {
     const { container } = render(<App />);
-    fireEvent.click(screen.getByRole('button', { name: 'War Room & Oracle' }));
+    fireEvent.click(screen.getByRole('button', { name: /War Room & Oracle/ }));
     fireEvent.click(await screen.findByRole('tab', { name: 'Hydrology' }));
     fireEvent.click(screen.getByRole('button', { name: 'Monsoon failure' }));
     expect(container.querySelector('.monsoon-chip')?.textContent).toBe('Monsoon failure');
@@ -82,7 +82,7 @@ describe('Chronicle · Atlas app shell', () => {
 
   it('renders the model lens with equation inspectors', async () => {
     render(<App />);
-    fireEvent.click(screen.getByRole('button', { name: '34-Model Lens' }));
+    fireEvent.click(screen.getByRole('button', { name: /34-Model Lens/ }));
     expect(await screen.findByRole('heading', { name: '34 Mathematical Models' })).toBeInTheDocument();
     fireEvent.click(screen.getByText('Gravity trade'));
     fireEvent.click(
@@ -99,7 +99,7 @@ describe('Chronicle · Atlas app shell', () => {
 
   it('files a note and shows concept/claim analysis', async () => {
     render(<App />);
-    fireEvent.click(screen.getByRole('button', { name: 'Source Analyzers' }));
+    fireEvent.click(screen.getByRole('button', { name: /Source Analyzers/ }));
     fireEvent.mouseDown(await screen.findByRole('tab', { name: 'Notes' }));
     fireEvent.change(screen.getByPlaceholderText(/counterfactual annotation/), {
       target: { value: 'Famine risk will rise as the monsoon fails.' },
@@ -112,7 +112,7 @@ describe('Chronicle · Atlas app shell', () => {
 
   it('opens the custom topic studio with a live preview', async () => {
     render(<App />);
-    fireEvent.click(screen.getByRole('button', { name: 'Source Analyzers' }));
+    fireEvent.click(screen.getByRole('button', { name: /Source Analyzers/ }));
     fireEvent.mouseDown(await screen.findByRole('tab', { name: 'Topics' }));
     expect(screen.getByRole('heading', { name: 'Custom Topic Studio' })).toBeInTheDocument();
     expect(screen.getByDisplayValue('Silk Road Redux')).toBeInTheDocument();
@@ -121,12 +121,12 @@ describe('Chronicle · Atlas app shell', () => {
 
   it('records a branch in the branching tree panel', async () => {
     render(<App />);
-    fireEvent.click(screen.getByRole('button', { name: 'Era & Timeline' }));
+    fireEvent.click(screen.getByRole('button', { name: /Era & Timeline/ }));
     fireEvent.click(await screen.findByRole('button', { name: /Decision 1560/ }));
     const decision = await screen.findByRole('dialog', { name: /The Caravanserai Charter/ });
     fireEvent.click(within(decision).getByRole('button', { name: /Concentrate customs at imperial qila/ }));
     fireEvent.click(await screen.findByRole('button', { name: 'File dispatch' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Era & Timeline' }));
+    fireEvent.click(screen.getByRole('button', { name: /Era & Timeline/ }));
     fireEvent.click(await screen.findByRole('button', { name: 'Branch tree' }));
     expect(await screen.findByRole('heading', { name: 'The Branching Tree' })).toBeInTheDocument();
     expect(screen.getByText('Recorded history')).toBeInTheDocument();
@@ -135,7 +135,7 @@ describe('Chronicle · Atlas app shell', () => {
 
   it('opens the source archive grounded in primary material', async () => {
     render(<App />);
-    fireEvent.click(screen.getByRole('button', { name: 'Source Analyzers' }));
+    fireEvent.click(screen.getByRole('button', { name: /Source Analyzers/ }));
     expect(await screen.findByRole('heading', { name: 'Source Archive' })).toBeInTheDocument();
     expect(screen.getByText('The road, measured in kos')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('tab', { name: 'Debates' }));
@@ -144,7 +144,7 @@ describe('Chronicle · Atlas app shell', () => {
 
   it('plays a grand strategy decade with a policy lever', async () => {
     render(<App />);
-    fireEvent.click(screen.getByRole('button', { name: 'Era & Timeline' }));
+    fireEvent.click(screen.getByRole('button', { name: /Era & Timeline/ }));
     fireEvent.click(await screen.findByRole('button', { name: 'Long game' }));
     expect(await screen.findByRole('heading', { name: 'Grand Strategy Turn Engine' })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Naval Escort' }));
@@ -155,7 +155,7 @@ describe('Chronicle · Atlas app shell', () => {
 
   it('injects a one-click shock with delta cards', async () => {
     render(<App />);
-    fireEvent.click(screen.getByRole('button', { name: 'Shock Injector' }));
+    fireEvent.click(screen.getByRole('button', { name: /Shock Injector/ }));
     expect(await screen.findByRole('heading', { name: 'What-If Shock Injector' })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('option', { name: /Surat/ }));
     fireEvent.click(screen.getByRole('button', { name: /Port Blockade/ }));
@@ -167,7 +167,7 @@ describe('Chronicle · Atlas app shell', () => {
 
   it('opens the thirty-study atlas and answers with grounded history', async () => {
     render(<App />);
-    fireEvent.click(screen.getByRole('button', { name: 'Thirty Case Studies' }));
+    fireEvent.click(screen.getByRole('button', { name: /Thirty Case Studies/ }));
     expect(await screen.findByRole('heading', { name: 'The Comparative Atlas' })).toBeInTheDocument();
     expect(screen.getByRole('slider', { name: 'Case study timeline year' })).toHaveValue('1453');
     fireEvent.click(screen.getByRole('button', { name: /^Trade/ }));

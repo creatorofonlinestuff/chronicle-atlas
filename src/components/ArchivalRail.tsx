@@ -45,13 +45,15 @@ export function ArchivalRail(props: ArchivalRailProps) {
               <button
                 type="button"
                 className={`rail-item ${active ? 'active' : ''}`}
-                aria-label={item.label}
                 aria-pressed={active}
                 onClick={() => props.onOpen(item.id)}
               >
                 <Icon size={16} strokeWidth={1.6} aria-hidden />
                 <span className="rail-label">{item.short}</span>
                 {item.badge && <span className="rail-badge num">{item.badge}</span>}
+                {/* The visible abbreviation names the control; the full label
+                    is appended for screen readers without overriding it. */}
+                <span className="sr-only">{item.label}</span>
               </button>
             </Tooltip>
           );

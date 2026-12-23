@@ -5,7 +5,7 @@
   --midnight: #14100e;
   --ink: #1c1917;
   --ink-soft: #4a443e;
-  --muted: #78716c;
+  --muted: #6b645f;
   --burgundy: #6b1d2f;
   --burgundy-deep: #521322;
   --gold: #b45309;
@@ -4650,7 +4650,7 @@ select:focus-visible {
   display: flex;
   align-items: center;
   gap: 10px;
-  margin-left: auto;
+  margin-inline-start: auto;
   flex-shrink: 0;
   font-family: var(--mono);
   font-size: 8px;
@@ -4718,6 +4718,11 @@ select:focus-visible {
 
   .masthead-meta {
     gap: 6px;
+  }
+
+  .masthead {
+    flex-wrap: wrap;
+    row-gap: 4px;
   }
 
   .masthead-branch {
@@ -7794,7 +7799,7 @@ select:focus-visible {
 /* Polity inspector ------------------------------------------------------- */
 .polity-card {
   position: absolute;
-  right: 18px;
+  inset-inline-end: 18px;
   bottom: 84px;
   z-index: 6;
   width: min(360px, calc(100% - 36px));
@@ -7939,4 +7944,38 @@ select:focus-visible {
 .secondary-button.severed {
   border-color: var(--gold);
   color: var(--gold);
+}
+
+/* Locale switch & RTL ----------------------------------------------------- */
+.locale-select {
+  appearance: none;
+  background: transparent;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  padding: 2px 8px;
+  font: inherit;
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  color: var(--ink-soft);
+  cursor: pointer;
+}
+
+html[dir='rtl'] .polity-card {
+  text-align: right;
+}
+
+html[dir='rtl'] .polity-lineage li {
+  direction: rtl;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
 }
