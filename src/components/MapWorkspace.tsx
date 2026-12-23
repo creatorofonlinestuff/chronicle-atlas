@@ -13,8 +13,15 @@ import { type ConfidenceEllipse } from '../sim/reconKalman';
 import type { SupplyFlow } from '../sim/supplyTransport';
 import { supplyReport } from '../sim/supplyTransport';
 import { eraCampaignForScenario, eraSupplyOptions } from '../sim/eraCampaigns';
+import { translate, type Locale } from '../i18n';
 import type { BoundaryCollection } from '../lib/historicalBoundaries';
 import type { HistoricalPlace } from '../lib/historicalPlaces';
+import {
+  BORDER_PRECISION_LABEL,
+  inspectPolity,
+  loadPolityManifest,
+  type PolityInspection,
+} from '../map/polityLayer';
 import { bboxForHubs, voronoiGeoJSON, weightedVoronoi } from '../sim/voronoi';
 import {
   entropyHeatmapFeatures,
@@ -66,6 +73,8 @@ interface MapWorkspaceProps {
   gauge?: Gauge | 'auto';
   /** Shock-adjusted scenario for model overlays; defaults to `scenario`. */
   modelScenario?: Scenario;
+  /** UI locale for the Phase 5 inspector labels. */
+  locale?: Locale;
   /** Kalman reconnaissance confidence ellipse in lon/lat. */
   reconEllipse?: ConfidenceEllipse | null;
   /** Shannon entropy cells from the SIR particle filter. */
@@ -124,6 +133,8 @@ function decisionLocation(scenario: Scenario, decision: Decision, index: number)
 
 export function MapWorkspace(props: MapWorkspaceProps) {
   const { scenario, sim, ghostSim, ghost, year, pathChoices } = props;
+  const locale = props.locale ?? 'en';
+  const t = (key: Parameters<typeof translate>[1]) => translate(locale, key);
   const overlays: MapOverlays = props.overlays ?? { particles: true, epidemic: false, isochrones: false };
   const containerRef = useRef<HTMLDivElement | null>(null);
   const refs = useRef<MapRefs>({ map: null, markers: [], placeMarkers: [], loaded: false });
@@ -136,6 +147,7 @@ export function MapWorkspace(props: MapWorkspaceProps) {
   });
   const [mapReady, setMapReady] = useState(false);
   const [frozenMap, setFrozenMap] = useState<string | null>(null);
+  const [polityCard, setPolityCard] = useState<(PolityInspection & { lon: number; lat: number }) | null>(null);
   const callbacks = useRef({
     onHubClick: props.onHubClick,
     onDecisionClick: props.onDecisionClick,
@@ -148,6 +160,8 @@ export function MapWorkspace(props: MapWorkspaceProps) {
     sandboxMode: props.sandboxMode,
     shockMode: props.shockMode,
     scenario,
+    historicalBoundaries: props.historicalBoundaries ?? null,
+    historicalPlaces: props.historicalPlaces ?? [],
   });
   callbacks.current.onHubClick = props.onHubClick;
   callbacks.current.onDecisionClick = props.onDecisionClick;
@@ -160,6 +174,8 @@ export function MapWorkspace(props: MapWorkspaceProps) {
   callbacks.current.sandboxMode = props.sandboxMode;
   callbacks.current.shockMode = props.shockMode;
   callbacks.current.scenario = scenario;
+  callbacks.current.historicalBoundaries = props.historicalBoundaries ?? null;
+  callbacks.current.historicalPlaces = props.historicalPlaces ?? [];
   const initialCamera = useRef(props.initialCamera);
   const lastScenario = useRef(scenario.id);
   // Supply routing is a map-overlay concern; computing it here keeps the
@@ -253,7 +269,19 @@ export function MapWorkspace(props: MapWorkspaceProps) {
     map.on('click', (e: maplibregl.MapMouseEvent) => {
       if (callbacks.current.sandboxMode && callbacks.current.sandboxMode !== 'idle') {
         callbacks.current.onMapClick?.(e.lngLat.lng, e.lngLat.lat);
+        return;
       }
+      const collection = callbacks.current.historicalBoundaries;
+      if (!collection || !collection.features.length) return;
+      const { lng, lat } = e.lngLat;
+      void loadPolityManifest().then((manifest) => {
+        if (!manifest) return;
+        setPolityCard({
+          ...inspectPolity({ collection, manifest, places: callbacks.current.historicalPlaces, lon: lng, lat }),
+          lon: lng,
+          lat,
+        });
+      });
     });
     map.on('click', 'corridors-hit', (e: maplibregl.MapMouseEvent & { features?: maplibregl.MapGeoJSONFeature[] }) => {
       if (!callbacks.current.shockMode) return;
@@ -532,6 +560,10 @@ export function MapWorkspace(props: MapWorkspaceProps) {
   }, [props.historicalBoundaries, mapReady]);
 
   useEffect(() => {
+    if (!props.historicalBoundaries) setPolityCard(null);
+  }, [props.historicalBoundaries]);
+
+  useEffect(() => {
     const map = refs.current.map;
     if (!map || !refs.current.loaded) return;
     if (map.getLayer('boundaries')) {
@@ -751,6 +783,62 @@ export function MapWorkspace(props: MapWorkspaceProps) {
   return (
     <div className="map-canvas-wrap">
       <div className="map-canvas" ref={containerRef} aria-label="Interactive cartographic workspace" />
+      {polityCard && (
+        <aside className="polity-card" aria-label={t('polity.inspector')}>
+          <header className="polity-card-head">
+            <div>
+              <p className="kicker">
+                {polityCard.year ?? t('polity.contemporaneous')} ·{' '}
+                {polityCard.place?.name ?? t('polity.coordinate')}
+              </p>
+              <h3>{polityCard.polities[0] ?? t('polity.noMatch')}</h3>
+            </div>
+            <button
+              type="button"
+              className="icon-button"
+              aria-label={t('polity.close')}
+              onClick={() => setPolityCard(null)}
+            >
+              ✕
+            </button>
+          </header>
+          {polityCard.polities.length > 1 && (
+            <p className="muted small">
+              {t('polity.overlapping')}: {polityCard.polities.join(' · ')}
+            </p>
+          )}
+          {polityCard.lineage.length > 0 && (
+            <ul className="polity-lineage">
+              {polityCard.lineage.map((step) => (
+                <li key={`${step.relation}:${step.name}`}>
+                  <span className={`polity-relation ${step.relation}`}>
+                    {step.relation === 'self'
+                      ? t('polity.relation.self')
+                      : step.relation === 'suzerain'
+                        ? t('polity.relation.suzerain')
+                        : t('polity.relation.partOf')}
+                  </span>
+                  <strong>{step.name}</strong>
+                  <span className="num">
+                    {step.firstYear}–{step.lastYear}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+          <footer className="polity-card-foot">
+            {polityCard.precision && (
+              <span>
+                {t('polity.precision')} · {BORDER_PRECISION_LABEL[polityCard.precision]}
+              </span>
+            )}
+            {polityCard.place?.modern && <span>{polityCard.place.modern}</span>}
+            <span className="num">
+              {polityCard.lon.toFixed(2)}°, {polityCard.lat.toFixed(2)}°
+            </span>
+          </footer>
+        </aside>
+      )}
       {frozenMap && (
         <img className="map-freeze" src={frozenMap} alt="" aria-hidden="true" draggable={false} />
       )}
@@ -1075,6 +1163,18 @@ function setSources(map: MLMap): void {
       'line-color': '#6B1D2F',
       'line-width': ['interpolate', ['linear'], ['zoom'], 3, 1.1, 7, 2.1],
       'line-opacity': 0.82,
+    },
+  });
+  addLayer({
+    id: 'historical-boundaries-vassal',
+    type: 'line',
+    source: 'historical-boundaries',
+    filter: ['all', ['has', 'partOf'], ['!=', ['get', 'partOf'], ['get', 'polity']]],
+    paint: {
+      'line-color': '#7C5E3B',
+      'line-width': ['interpolate', ['linear'], ['zoom'], 3, 0.6, 7, 1.4],
+      'line-dasharray': [1, 2],
+      'line-opacity': 0.7,
     },
   });
   addLayer({

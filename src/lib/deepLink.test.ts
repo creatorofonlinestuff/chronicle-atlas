@@ -9,13 +9,20 @@ const bounds: DeepLinkBounds = {
 
 describe('shareable deep links', () => {
   it('parses a valid link', () => {
-    expect(parseDeepLink('?a=plassey&b=meiji&year=1757&edges=TRIGGERED,TRADE_LINKED&lon=88.36&lat=22.57&zoom=6.5', bounds)).toEqual({
+    expect(parseDeepLink('?a=plassey&b=meiji&year=1757&edges=TRIGGERED,TRADE_LINKED&lang=hi&lon=88.36&lat=22.57&zoom=6.5', bounds)).toEqual({
       year: 1757,
       a: 'plassey',
       b: 'meiji',
       edges: ['TRIGGERED', 'TRADE_LINKED'],
+      lang: 'hi',
       camera: { lon: 88.36, lat: 22.57, zoom: 6.5 },
     });
+  });
+
+  it('drops unsupported locales and canonicalises the default', () => {
+    expect(parseDeepLink('?lang=fr', bounds)).toEqual({});
+    expect(encodeDeepLink({ lang: 'en' })).toBe('');
+    expect(encodeDeepLink({ lang: 'hi' })).toBe('lang=hi');
   });
 
   it('drops unknown case ids and a partner without a selection', () => {

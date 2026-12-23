@@ -7790,3 +7790,90 @@ select:focus-visible {
     display: none;
   }
 }
+
+/* Polity inspector ------------------------------------------------------- */
+.polity-card {
+  position: absolute;
+  right: 18px;
+  bottom: 84px;
+  z-index: 6;
+  width: min(360px, calc(100% - 36px));
+  padding: 14px 16px 12px;
+  background: color-mix(in srgb, var(--paper) 94%, transparent);
+  border: 1px solid color-mix(in srgb, var(--burgundy) 35%, transparent);
+  box-shadow: var(--shadow-soft);
+  backdrop-filter: blur(6px);
+}
+
+.polity-card-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.polity-card-head h3 {
+  margin: 2px 0 8px;
+  font-family: var(--serif);
+  font-size: 18px;
+  font-weight: 600;
+  color: var(--burgundy-deep);
+}
+
+.polity-lineage {
+  display: grid;
+  gap: 4px;
+  margin: 6px 0 10px;
+  padding: 0;
+  list-style: none;
+}
+
+.polity-lineage li {
+  display: grid;
+  grid-template-columns: 64px minmax(0, 1fr) auto;
+  gap: 8px;
+  align-items: baseline;
+  font-size: 12px;
+}
+
+.polity-lineage strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.polity-relation {
+  justify-self: start;
+  padding: 1px 6px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  font-size: 9px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--ink-soft);
+}
+
+.polity-relation.self {
+  border-color: var(--burgundy);
+  color: var(--burgundy);
+}
+
+.polity-relation.suzerain {
+  border-color: var(--gold);
+  color: var(--gold);
+}
+
+.polity-relation.partOf {
+  border-color: var(--teal);
+  color: var(--teal);
+}
+
+.polity-card-foot {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding-top: 8px;
+  border-top: 1px solid var(--line-soft);
+  font-size: 10px;
+  color: var(--muted);
+}

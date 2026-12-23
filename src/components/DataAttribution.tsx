@@ -75,7 +75,8 @@ export function DataAttribution() {
           <dd>
             These files are fetched at runtime (<code>fetch('/data/eras/…')</code>) and are never imported or
             bundled by <code>src/</code> or <code>rust-timeline/</code>; <code>npm run check:graph</code> fails the
-            build if that boundary is crossed.
+            build if that boundary is crossed. The derived polity lineage manifest under{' '}
+            <code>public/data/polities/</code> is runtime data under the same terms.
           </dd>
         </div>
         <div>

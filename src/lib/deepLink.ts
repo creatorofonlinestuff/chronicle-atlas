@@ -7,6 +7,7 @@
  * `?stress=` benchmark flag) are preserved when the URL is rewritten.
  */
 import { CAUSAL_EDGE_TYPES, type CausalEdgeType } from './causalGraph';
+import { DEFAULT_LOCALE, LOCALES, type Locale } from '../i18n';
 
 export interface DeepLinkBounds {
   caseIds: ReadonlySet<string>;
@@ -29,11 +30,14 @@ export interface DeepLinkState {
   b?: string;
   /** Active causal edge filters; absent means every type. */
   edges?: CausalEdgeType[];
+  /** UI locale; absent means English. */
+  lang?: Locale;
   camera?: DeepLinkCamera;
 }
 
 const EDGE_TYPES = new Set<string>(CAUSAL_EDGE_TYPES);
-const KNOWN_KEYS = ['year', 'a', 'b', 'edges', 'lon', 'lat', 'zoom'] as const;
+const LOCALE_IDS = new Set<string>(LOCALES);
+const KNOWN_KEYS = ['year', 'a', 'b', 'edges', 'lang', 'lon', 'lat', 'zoom'] as const;
 
 function finite(value: string | null): number | undefined {
   if (value === null || value.trim() === '') return undefined;
@@ -71,6 +75,8 @@ export function parseDeepLink(search: string, bounds: DeepLinkBounds): DeepLinkS
     // A full set is the default; keep the URL canonical by omitting it.
     if (unique.length && unique.length < CAUSAL_EDGE_TYPES.length) state.edges = unique;
   }
+  const lang = params.get('lang');
+  if (lang && LOCALE_IDS.has(lang)) state.lang = lang as Locale;
   const lon = clampFloat(params.get('lon'), -180, 180);
   const lat = clampFloat(params.get('lat'), -90, 90);
   const zoom = clampFloat(params.get('zoom'), 0, 18);
@@ -92,6 +98,7 @@ export function encodeDeepLink(state: DeepLinkState): string {
   if (state.edges && state.edges.length && state.edges.length < CAUSAL_EDGE_TYPES.length) {
     params.set('edges', [...new Set(state.edges)].join(','));
   }
+  if (state.lang && state.lang !== DEFAULT_LOCALE) params.set('lang', state.lang);
   if (state.camera) {
     params.set('lon', String(round(state.camera.lon, 3)));
     params.set('lat', String(round(state.camera.lat, 3)));

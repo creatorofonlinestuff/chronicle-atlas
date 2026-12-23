@@ -37,6 +37,7 @@ import { choicesFromShare, encodeState, parseHash, shareUrl } from './lib/encode
 import { greatCircleArc, haversineKm } from './lib/geo';
 import { mergeDeepLink, parseDeepLink } from './lib/deepLink';
 import { CAUSAL_EDGE_TYPES, type CausalEdge, type CausalEdgeType } from './lib/causalGraph';
+import { type Locale } from './i18n';
 import { createNote, noteStore, type ChronicleNote } from './lib/notes';
 import { defaultSession, sessionStore, type CameraState, type SessionSnapshot } from './lib/session';
 import { applyShocks, createShock, type Shock, type ShockType } from './lib/shocks';
@@ -219,6 +220,7 @@ export default function App() {
     }),
   );
   const [scenarioId, setScenarioId] = useState(boot.scenarioId);
+  const [locale, setLocale] = useState<Locale>(deepLink.lang ?? 'en');
   const [year, setYearState] = useState(boot.year);
   const [path, setPath] = useState<DecisionChoice[]>(boot.path);
   const [visited, setVisited] = useState<DecisionChoice[][]>(boot.visited);
@@ -678,11 +680,12 @@ export default function App() {
       a: selectedCaseId ?? undefined,
       b: casePair?.[1],
       edges: edgeTypes,
+      lang: locale,
       camera: camera ?? undefined,
     });
     const hash = `#s=${encodeState(scenarioId, year, path)}`;
     window.history.replaceState(null, '', `${search ? `?${search}` : ''}${hash}`);
-  }, [scenarioId, year, path, caseYear, selectedCaseId, casePair, edgeTypes, camera]);
+  }, [scenarioId, year, path, caseYear, selectedCaseId, casePair, edgeTypes, locale, camera]);
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -1270,6 +1273,15 @@ export default function App() {
           <span className="caret" aria-hidden>▾</span>
         </button>
         <div className="masthead-meta">
+          <button
+            type="button"
+            className="chip tiny"
+            onClick={() => setLocale((value) => (value === 'en' ? 'hi' : 'en'))}
+            aria-label="Switch language"
+            title="Language for the Phase 5 panels"
+          >
+            {locale === 'en' ? 'EN' : 'हि'}
+          </button>
           <span className="masthead-branch num">{path.length ? `${path.length} fork${path.length > 1 ? 's' : ''}` : 'recorded history'}</span>
           <span className="masthead-year num">{year}</span>
         </div>
@@ -1308,6 +1320,7 @@ export default function App() {
           dams={dams}
           gauge={gauge}
           modelScenario={simScenario}
+          locale={locale}
           reconEllipse={reconEllipse}
           fogCells={fogCells}
           depots={campaignPack.depots}

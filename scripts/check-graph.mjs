@@ -85,10 +85,10 @@ for (const file of files) {
 // public/data/eras/ is runtime data. A static import, dynamic import, require
 // or Rust include_str!/include_bytes! would bundle GPL data into the build.
 const STATIC_ERA_PATTERNS = [
-  /(?:import|export)\s[^;]*?from\s*['"]([^'"]*data\/eras[^'"]*)['"]/g,
-  /import\(\s*['"]([^'"]*data\/eras[^'"]*)['"]/g,
-  /require\(\s*['"]([^'"]*data\/eras[^'"]*)['"]/g,
-  /include_(?:str|bytes)!\(\s*['"]([^'"]*data\/eras[^'"]*)['"]/g,
+  /(?:import|export)\s[^;]*?from\s*['"]([^'"]*data\/(?:eras|polities)[^'"]*)['"]/g,
+  /import\(\s*['"]([^'"]*data\/(?:eras|polities)[^'"]*)['"]/g,
+  /require\(\s*['"]([^'"]*data\/(?:eras|polities)[^'"]*)['"]/g,
+  /include_(?:str|bytes)!\(\s*['"]([^'"]*data\/(?:eras|polities)[^'"]*)['"]/g,
 ];
 const boundaryFiles = [
   ...(await walk(SRC, (name) => /\.(ts|tsx|mjs|js)$/.test(name))),
