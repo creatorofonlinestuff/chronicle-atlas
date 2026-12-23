@@ -1,148 +1,201 @@
 #!/usr/bin/env node
 /**
- * Playwright performance audit for the 500-event stress layer.
+ * Playwright performance audit for the stress layers.
  *
  * Usage:
- *   npm run preview
- *   VITE_WASM_TIMELINE=1 npm run build   (before preview, so the Wasm artifact is enabled)
- *   node scripts/perf-audit.mjs
+ *   npm run preview                     (in another terminal, after npm run build)
+ *   npm run audit:perf
  *
- * It opens ?stress=500, measures requestAnimationFrame pacing while scrubbing
- * the case timeline 80 times, and writes docs/performance-audit.json.
+ * Runs 3 consecutive passes at ?stress=2000 and ?stress=5000 under headless
+ * SwiftShader (1x CPU, no throttling, matching the recorded baseline
+ * environment). Every pass must meet the frame and heap budgets:
+ *   median < 18 ms, p95 < 33 ms, worst <= 50 ms (0 frames > 50 ms),
+ *   forced-GC heap growth < 1.0 MB.
+ * Writes docs/performance-audit.json and exits non-zero when any pass fails.
  */
 import { chromium } from 'playwright';
 import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
-const URL = process.env.AUDIT_URL || 'http://127.0.0.1:4173/?stress=2000';
+const BASE_URL = process.env.AUDIT_URL_BASE || 'http://127.0.0.1:4173/';
 const ROOT = path.resolve(import.meta.dirname, '..');
-const THRESHOLD_MS = 18;
-const THRESHOLD_P95_MS = 22;
-const THRESHOLD_WORST_MS = 50;
-const THRESHOLD_FPS = 55;
+const PASSES = 3;
+const STRESS_MODES = [2000, 5000];
+const THRESHOLD = {
+  medianFrameMs: 18,
+  p95FrameMs: 33,
+  worstFrameMs: 50,
+  maxFramesOver50Ms: 0,
+  heapDeltaMB: 1.0,
+};
+const SCRUB_STEPS = 120;
 
 const browser = await chromium.launch({
   headless: true,
   // expose-gc lets the memory probe force a collection instead of reporting
-  // uncollected garbage as a leak.
-  args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--js-flags=--expose-gc'],
-});
-const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
-const consoleErrors = [];
-page.on('console', (message) => {
-  if (message.type() === 'error') consoleErrors.push(message.text());
-});
-page.on('pageerror', (error) => consoleErrors.push(String(error)));
-
-await page.goto(URL, { waitUntil: 'networkidle' });
-await page.getByRole('button', { name: 'Thirty Case Studies' }).click();
-await page.locator('input[aria-label="Case study timeline year"]').waitFor();
-await page.waitForTimeout(1200);
-
-const result = await page.evaluate(async () => {
-  const input = document.querySelector('input[aria-label="Case study timeline year"]');
-  if (!(input instanceof HTMLInputElement)) throw new Error('case timeline input missing');
-  const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
-  if (!setter) throw new Error('native input setter missing');
-  const min = Number(input.min);
-  const max = Number(input.max);
-  const heap = () => {
-    globalThis.gc?.();
-    const memory = performance.memory;
-    return typeof memory?.usedJSHeapSize === 'number' ? memory.usedJSHeapSize : null;
-  };
-  const heapBefore = heap();
-  // Warm up React, the Wasm bridge and the compositor before sampling.
-  for (let index = 0; index < 20; index += 1) {
-    setter.call(input, String(Math.round(min + ((max - min) * index) / 10)));
-    input.dispatchEvent(new Event('input', { bubbles: true }));
-    await new Promise((resolve) => requestAnimationFrame(resolve));
-  }
-  const frames = [];
-  let last = performance.now();
-  let running = true;
-  const tick = (now) => {
-    frames.push(now - last);
-    last = now;
-    if (running) requestAnimationFrame(tick);
-  };
-  requestAnimationFrame(tick);
-  const scrub = [];
-  const values = [];
-  for (let index = 0; index < 80; index += 1) {
-    const year = Math.round(min + ((max - min) * ((index * 37) % 80)) / 79);
-    const t0 = performance.now();
-    setter.call(input, String(year));
-    input.dispatchEvent(new Event('input', { bubbles: true }));
-    await new Promise((resolve) => requestAnimationFrame(() => resolve()));
-    scrub.push(performance.now() - t0);
-    values.push(year);
-  }
-  running = false;
-  const heapAfter = heap();
-  const clean = frames.filter((value) => Number.isFinite(value) && value > 0).sort((a, b) => a - b);
-  const at = (fraction) => clean[Math.min(clean.length - 1, Math.round((clean.length - 1) * fraction))] ?? 0;
-  const scrubSorted = [...scrub].sort((a, b) => a - b);
-  const scrubAt = (fraction) =>
-    scrubSorted[Math.min(scrubSorted.length - 1, Math.round((scrubSorted.length - 1) * fraction))] ?? 0;
-  const median = at(0.5);
-  return {
-    frames: clean.length,
-    medianFrameMs: Math.round(median * 100) / 100,
-    p95FrameMs: Math.round(at(0.95) * 100) / 100,
-    worstFrameMs: Math.round((clean.at(-1) ?? 0) * 100) / 100,
-    fps: median > 0 ? Math.round((1000 / median) * 10) / 10 : 0,
-    longFrames: clean.filter((value) => value > 18).length,
-    scrubs: scrub.length,
-    scrubMedianMs: Math.round(scrubAt(0.5) * 100) / 100,
-    scrubP95Ms: Math.round(scrubAt(0.95) * 100) / 100,
-    distinctYears: new Set(values).size,
-    timelineEngine: document.querySelector('.case-engine-chip')?.textContent?.trim() ?? 'unknown',
-    stressBand: document.querySelector('.case-stress-label')?.textContent?.trim() ?? 'absent',
-    heapBeforeMB: heapBefore === null ? null : Math.round((heapBefore / 1048576) * 10) / 10,
-    heapAfterMB: heapAfter === null ? null : Math.round((heapAfter / 1048576) * 10) / 10,
-    heapDeltaMB:
-      heapBefore === null || heapAfter === null
-        ? null
-        : Math.round(((heapAfter - heapBefore) / 1048576) * 10) / 10,
-  };
+  // uncollected garbage as a leak. The remaining flags stop Chromium from
+  // throttling timers or backgrounds while the pass is measured.
+  args: [
+    '--use-gl=angle',
+    '--use-angle=swiftshader',
+    '--enable-unsafe-swiftshader',
+    '--js-flags=--expose-gc',
+    '--disable-background-timer-throttling',
+    '--disable-backgrounding-occluded-windows',
+    '--disable-renderer-backgrounding',
+    '--disable-features=CalculateNativeWinOcclusion',
+  ],
 });
 
-try {
-  await page.screenshot({
-    path: path.join(ROOT, 'docs', 'assets', 'perf-stress-2000.png'),
-    scale: 'css',
-    timeout: 10000,
+async function measure(stress, pass) {
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  const consoleErrors = [];
+  page.on('console', (message) => {
+    if (message.type() === 'error') consoleErrors.push(message.text());
   });
-} catch (error) {
-  process.stderr.write(`screenshot skipped: ${error instanceof Error ? error.message.split('\n')[0] : error}\n`);
-}
-await browser.close();
+  page.on('pageerror', (error) => consoleErrors.push(String(error)));
 
-const memoryPass = result.heapDeltaMB === null || result.heapDeltaMB <= 24;
-const pass =
-  result.medianFrameMs > 0 &&
-  result.medianFrameMs <= THRESHOLD_MS &&
-  result.p95FrameMs <= THRESHOLD_P95_MS &&
-  result.worstFrameMs <= THRESHOLD_WORST_MS &&
-  result.fps >= THRESHOLD_FPS &&
-  memoryPass;
+  await page.goto(`${BASE_URL}?stress=${stress}`, { waitUntil: 'load', timeout: 60000 });
+  await page.getByRole('button', { name: 'Thirty Case Studies' }).click();
+  await page.locator('input[aria-label="Case study timeline year"]').waitFor();
+  await page.waitForTimeout(1200);
+
+  const result = await page.evaluate(async (steps) => {
+    const input = document.querySelector('input[aria-label="Case study timeline year"]');
+    if (!(input instanceof HTMLInputElement)) throw new Error('case timeline input missing');
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
+    if (!setter) throw new Error('native input setter missing');
+    const min = Number(input.min);
+    const max = Number(input.max);
+    const heap = () => {
+      globalThis.gc?.();
+      const memory = performance.memory;
+      return typeof memory?.usedJSHeapSize === 'number' ? memory.usedJSHeapSize : null;
+    };
+    const yearAt = (index) => Math.round(min + ((max - min) * index) / 79);
+    // Warm up React, the Wasm bridge, the compositor, the clustered source and
+    // the era LRU before sampling: two full-range sweeps plus a settle, so the
+    // heap baseline and frame samples describe steady state, not first-run JIT.
+    for (let index = 0; index < 160; index += 1) {
+      setter.call(input, String(yearAt(index % 80)));
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      await new Promise((resolve) => requestAnimationFrame(resolve));
+    }
+    // The last warm-up input schedules a 600 ms debounced commit; wait for it
+    // to flush and render so the sample window is steady state.
+    await new Promise((resolve) => setTimeout(resolve, 1500));
+    const heapBefore = heap();
+    const frames = [];
+    let last = performance.now();
+    let running = true;
+    const tick = (now) => {
+      // Stop sampling before the post-run forced GC: a tick that fires after
+      // the synchronous collection would otherwise record the GC pause as a
+      // frame and fake a tail spike.
+      if (!running) return;
+      frames.push(now - last);
+      last = now;
+      requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+    const scrub = [];
+    const values = [];
+    for (let index = 0; index < steps; index += 1) {
+      const year = yearAt((index * 37) % 80);
+      const t0 = performance.now();
+      setter.call(input, String(year));
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      await new Promise((resolve) => requestAnimationFrame(() => resolve()));
+      scrub.push(performance.now() - t0);
+      values.push(year);
+    }
+    running = false;
+    const heapAfter = heap();
+    const spikeFrames = frames
+      .map((ms, index) => ({ index, ms: Math.round(ms * 100) / 100 }))
+      .filter((entry) => Number.isFinite(entry.ms) && entry.ms > 50);
+    const clean = frames.filter((value) => Number.isFinite(value) && value > 0).sort((a, b) => a - b);
+    const at = (fraction) => clean[Math.min(clean.length - 1, Math.round((clean.length - 1) * fraction))] ?? 0;
+    const scrubSorted = [...scrub].sort((a, b) => a - b);
+    const scrubAt = (fraction) =>
+      scrubSorted[Math.min(scrubSorted.length - 1, Math.round((scrubSorted.length - 1) * fraction))] ?? 0;
+    const median = at(0.5);
+    return {
+      frames: clean.length,
+      medianFrameMs: Math.round(median * 100) / 100,
+      p95FrameMs: Math.round(at(0.95) * 100) / 100,
+      p99FrameMs: Math.round(at(0.99) * 100) / 100,
+      worstFrameMs: Math.round((clean.at(-1) ?? 0) * 100) / 100,
+      framesOver50Ms: clean.filter((value) => value > 50).length,
+      spikeFrames,
+      fps: median > 0 ? Math.round((1000 / median) * 10) / 10 : 0,
+      longFrames: clean.filter((value) => value > 18).length,
+      scrubs: scrub.length,
+      scrubMedianMs: Math.round(scrubAt(0.5) * 100) / 100,
+      scrubP95Ms: Math.round(scrubAt(0.95) * 100) / 100,
+      distinctYears: new Set(values).size,
+      timelineEngine: document.querySelector('.case-engine-chip')?.textContent?.trim() ?? 'unknown',
+      stressBand: document.querySelector('.case-stress-label')?.textContent?.trim() ?? 'absent',
+      heapBeforeMB: heapBefore === null ? null : Math.round((heapBefore / 1048576) * 10) / 10,
+      heapAfterMB: heapAfter === null ? null : Math.round((heapAfter / 1048576) * 10) / 10,
+      heapDeltaMB:
+        heapBefore === null || heapAfter === null
+          ? null
+          : Math.round(((heapAfter - heapBefore) / 1048576) * 10) / 10,
+    };
+  }, SCRUB_STEPS);
+
+  if (pass === 1) {
+    try {
+      await page.screenshot({
+        path: path.join(ROOT, 'docs', 'assets', `perf-stress-${stress}.png`),
+        scale: 'css',
+        timeout: 10000,
+      });
+    } catch (error) {
+      process.stderr.write(
+        `screenshot skipped: ${error instanceof Error ? error.message.split('\n')[0] : error}\n`,
+      );
+    }
+  }
+  await page.close();
+
+  const passed =
+    result.medianFrameMs > 0 &&
+    result.medianFrameMs <= THRESHOLD.medianFrameMs &&
+    result.p95FrameMs <= THRESHOLD.p95FrameMs &&
+    result.worstFrameMs <= THRESHOLD.worstFrameMs &&
+    result.framesOver50Ms <= THRESHOLD.maxFramesOver50Ms &&
+    (result.heapDeltaMB === null || result.heapDeltaMB <= THRESHOLD.heapDeltaMB);
+  return { stress, pass, passed, consoleErrors, result };
+}
+
+const runs = [];
+try {
+  for (const stress of STRESS_MODES) {
+    for (let pass = 1; pass <= PASSES; pass += 1) {
+      process.stderr.write(`measuring ?stress=${stress} pass ${pass}/${PASSES}...\n`);
+      runs.push(await measure(stress, pass));
+    }
+  }
+} finally {
+  // Never leak headless Chromium processes when a pass throws.
+  await browser.close();
+}
+
 const report = {
   generatedAt: new Date().toISOString(),
-  url: URL,
+  baseUrl: BASE_URL,
   viewport: '1440x900',
-  threshold: {
-    medianFrameMs: THRESHOLD_MS,
-    p95FrameMs: THRESHOLD_P95_MS,
-    worstFrameMs: THRESHOLD_WORST_MS,
-    fps: THRESHOLD_FPS,
-    heapDeltaMB: 24,
-  },
-  pass,
-  consoleErrors,
-  result,
+  passes: PASSES,
+  stressModes: STRESS_MODES,
+  renderer: 'headless Chromium + SwiftShader',
+  cpuThrottle: '1x (none)',
+  threshold: THRESHOLD,
+  pass: runs.every((run) => run.passed),
+  runs,
 };
 await mkdir(path.join(ROOT, 'docs'), { recursive: true });
 await writeFile(path.join(ROOT, 'docs', 'performance-audit.json'), `${JSON.stringify(report, null, 2)}\n`, 'utf8');
 process.stdout.write(`${JSON.stringify(report, null, 2)}\n`);
-if (!pass) process.exitCode = 1;
+if (!report.pass) process.exitCode = 1;

@@ -6,14 +6,14 @@ import {
   validStressEvents,
 } from './stressBenchmark';
 
-describe('500-event stress fixture', () => {
-  it('generates 2,000 deterministic, valid, clustered events', () => {
-    const events = generateStressEvents(2000);
+describe('synthetic stress fixture', () => {
+  it(`generates ${STRESS_MAX_EVENTS.toLocaleString('en-IN')} deterministic, valid, clustered events`, () => {
+    const events = generateStressEvents(STRESS_MAX_EVENTS);
     expect(events).toHaveLength(STRESS_MAX_EVENTS);
-    expect(new Set(events.map((event) => event.id)).size).toBe(2000);
+    expect(new Set(events.map((event) => event.id)).size).toBe(STRESS_MAX_EVENTS);
     expect(events.every((event) => event.year >= -2600 && event.year <= 1991)).toBe(true);
-    expect(validStressEvents(events)).toHaveLength(2000);
-    expect(generateStressEvents(2000)).toEqual(events);
+    expect(validStressEvents(events)).toHaveLength(STRESS_MAX_EVENTS);
+    expect(generateStressEvents(STRESS_MAX_EVENTS)).toEqual(events);
     expect(generateStressEvents(-5)).toEqual([]);
     expect(generateStressEvents(10_000)).toHaveLength(STRESS_MAX_EVENTS);
   });

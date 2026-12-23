@@ -53,6 +53,41 @@ export interface EraBoundaryResult extends BoundaryResult {
 
 let manifestPromise: Promise<EraManifest | null> | null = null;
 
+/**
+ * Bounded LRU of parsed era collections. Scrubbing back and forth across a
+ * century reuses the same parsed GeoJSON objects, so MapLibre receives an
+ * identical reference and no worker transfer or JSON parse is needed.
+ */
+export const ERA_MEMORY_CACHE_LIMIT = 6;
+const eraMemory = new Map<string, BoundaryCollection>();
+
+function eraMemoryGet(key: string): BoundaryCollection | undefined {
+  const hit = eraMemory.get(key);
+  if (!hit) return undefined;
+  // Refresh recency.
+  eraMemory.delete(key);
+  eraMemory.set(key, hit);
+  return hit;
+}
+
+function eraMemorySet(key: string, value: BoundaryCollection): void {
+  eraMemory.delete(key);
+  eraMemory.set(key, value);
+  while (eraMemory.size > ERA_MEMORY_CACHE_LIMIT) {
+    const oldest = eraMemory.keys().next().value;
+    if (oldest === undefined) break;
+    eraMemory.delete(oldest);
+  }
+}
+
+export function clearEraMemoryCache(): void {
+  eraMemory.clear();
+}
+
+export function eraMemoryCacheSize(): number {
+  return eraMemory.size;
+}
+
 function object(value: unknown): Record<string, unknown> | null {
   return typeof value === 'object' && value !== null ? (value as Record<string, unknown>) : null;
 }
@@ -273,12 +308,29 @@ export async function loadEraBoundaries(options: EraBoundaryOptions): Promise<Er
   const manifest = await loadEraManifest(fetchImpl, baseUrl);
   if (!manifest) return null;
   const pick = pickEra(manifest, options.year);
-  // Versioned: the bundled schema gained `suzerain`, so old cached collections
-  // must not be served to the new renderer.
-  const cacheKey = `era:v3:${pick.era.id}`;
+  // Versioned: the bundled schema gained `suzerain`, and the memory LRU now
+  // stores full collections, so old cached subsets must not be served.
+  const cacheKey = `era:v4:${pick.era.id}`;
+  const inMemory = eraMemoryGet(cacheKey);
+  if (inMemory) {
+    return {
+      dataset: 'historical-basemaps',
+      collection: options.bbox ? parseEraCollection(inMemory, pick.era.year, options.bbox) : inMemory,
+      source: 'cache',
+      year: options.year,
+      bbox: options.bbox ?? [-180, -90, 180, 90],
+      fetchedAt: now,
+      note: `${pick.era.label} polity snapshot restored from memory (${pick.relation} by ${pick.deltaYears} years).`,
+      era: pick.era,
+      relation: pick.relation,
+      deltaYears: pick.deltaYears,
+      license: manifest.license,
+    };
+  }
   if (options.useCache !== false) {
     const cached = readCache<BoundaryCollection>(cacheKey, now);
     if (cached) {
+      eraMemorySet(cacheKey, cached);
       return {
         dataset: 'historical-basemaps',
         collection: cached,
@@ -297,9 +349,12 @@ export async function loadEraBoundaries(options: EraBoundaryOptions): Promise<Er
   try {
     const response = await fetchImpl(`${baseUrl}${pick.era.file}`, { headers: { accept: 'application/geo+json, application/json' } });
     if (!response.ok) return null;
-    const collection = parseEraCollection(await response.json(), pick.era.year, options.bbox);
+    const parsed = parseEraCollection(await response.json(), pick.era.year);
+    if (!parsed.features.length) return null;
+    eraMemorySet(cacheKey, parsed);
+    if (options.useCache !== false) writeCache(cacheKey, parsed, now);
+    const collection = options.bbox ? parseEraCollection(parsed, pick.era.year, options.bbox) : parsed;
     if (!collection.features.length) return null;
-    if (options.useCache !== false) writeCache(cacheKey, collection, now);
     const eraNote =
       pick.relation === 'exact'
         ? `Bundled ${pick.era.label} polity snapshot.`

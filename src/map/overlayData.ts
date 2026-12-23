@@ -7,6 +7,7 @@
  */
 
 import type { Hub } from '../data/types';
+import type { BoundaryCollection } from '../lib/historicalBoundaries';
 import type { IsochroneBand } from '../sim/replay';
 import type { EntropyCell } from '../sim/particleFilter';
 import { ellipsePolygon, type ConfidenceEllipse } from '../sim/reconKalman';
@@ -46,6 +47,19 @@ export interface OverlayCollection {
 }
 
 const collection = (features: OverlayFeature[]): OverlayCollection => ({ type: 'FeatureCollection', features });
+
+/**
+ * Identity of an era boundary payload for source-update gating. Rapid scrub
+ * steps inside one era share this key, so MapLibre's GeoJSON source is only
+ * rewritten when the bundled era snapshot actually changes.
+ */
+export function eraSourceKey(collection: BoundaryCollection | null | undefined): string {
+  if (!collection || !collection.features.length) return 'empty';
+  const first = collection.features[0];
+  const year = first?.properties?.eraYear;
+  if (typeof year === 'number' && Number.isFinite(year)) return `era:${year}`;
+  return `era:unknown:${collection.features.length}`;
+}
 
 /** Corridor supply lines, one per routed flow with a known hub pair. */
 export function supplyFlowFeatures(hubs: Hub[], flows: SupplyFlow[]): OverlayCollection {

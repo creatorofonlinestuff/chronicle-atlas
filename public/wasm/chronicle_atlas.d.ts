@@ -36,6 +36,12 @@ export function prepare_events(count: number): void;
 export function query_index(start: number, end: number, min_lon: number, min_lat: number, max_lon: number, max_lat: number, lane_count: number): number;
 
 /**
+ * Single fused pass for frame-pacing stress: filter by year, cull by
+ * viewport, pack lanes.
+ */
+export function scrub_frame(year: number, min_lon: number, min_lat: number, max_lon: number, max_lat: number): number;
+
+/**
  * Zero-copy view into WebAssembly linear memory. The caller must fill it
  * before the next Wasm call that can reallocate the buffer.
  */
@@ -61,6 +67,7 @@ export interface InitOutput {
     readonly lons_view: () => any;
     readonly prepare_events: (a: number) => void;
     readonly query_index: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => number;
+    readonly scrub_frame: (a: number, b: number, c: number, d: number, e: number) => number;
     readonly starts_view: () => any;
     readonly timeline_hash_wasm: (a: number, b: number) => [number, number];
     readonly __wbindgen_externrefs: WebAssembly.Table;

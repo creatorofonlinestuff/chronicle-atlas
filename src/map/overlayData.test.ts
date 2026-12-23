@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { SCENARIOS } from '../data/scenarios';
+import type { BoundaryCollection } from '../lib/historicalBoundaries';
 import { confidenceEllipse } from '../sim/reconKalman';
 import { diag } from '../sim/reconKalman';
 import { entropyGrid } from '../sim/particleFilter';
@@ -7,6 +8,7 @@ import type { SupplyFlow } from '../sim/supplyTransport';
 import {
   entropyHeatmapFeatures,
   epidemicFrontFeatures,
+  eraSourceKey,
   isochroneFeatures,
   reconEllipseFeature,
   supplyFlowFeatures,
@@ -16,6 +18,19 @@ const scenario = SCENARIOS[0];
 const [hubA, hubB] = scenario.hubs;
 
 describe('map overlay data', () => {
+  it('keys era sources by snapshot year so same-era scrubs are coalesced', () => {
+    const withEra = (eraYear: number) =>
+      ({
+        type: 'FeatureCollection',
+        features: [{ properties: { eraYear } }],
+      }) as unknown as BoundaryCollection;
+    expect(eraSourceKey(null)).toBe('empty');
+    expect(eraSourceKey({ type: 'FeatureCollection', features: [] })).toBe('empty');
+    expect(eraSourceKey(withEra(1715))).toBe('era:1715');
+    expect(eraSourceKey(withEra(1715))).toBe(eraSourceKey(withEra(1715)));
+    expect(eraSourceKey(withEra(1783))).not.toBe(eraSourceKey(withEra(1715)));
+  });
+
   it('turns routed supply into corridor line features', () => {
     const flows: SupplyFlow[] = [
       { corridorId: 'c1', from: hubA.id, to: hubB.id, volume: 12.5 },

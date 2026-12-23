@@ -66,6 +66,28 @@ function fakeZeroCopy(): ZeroCopyWasmTimeline {
   let out = new Uint32Array(0);
   let lanes = new Uint32Array(0);
   let count = 0;
+  const query = (
+    start: number,
+    end: number,
+    minLon: number,
+    minLat: number,
+    maxLon: number,
+    maxLat: number,
+    laneCount: number,
+  ) => {
+    const [lo, hi] = start <= end ? [start, end] : [end, start];
+    count = 0;
+    for (let i = 0; i < starts.length; i += 1) {
+      const a = Math.min(starts[i], ends[i]);
+      const b = Math.max(starts[i], ends[i]);
+      if (b < lo || a > hi) continue;
+      if (lons[i] < minLon || lons[i] > maxLon || lats[i] < minLat || lats[i] > maxLat) continue;
+      out[count] = i;
+      lanes[count] = count % Math.max(1, laneCount);
+      count += 1;
+    }
+    return count;
+  };
   return {
     prepare_events(size) {
       starts = new Float64Array(size);
@@ -80,19 +102,9 @@ function fakeZeroCopy(): ZeroCopyWasmTimeline {
     lons_view: () => lons,
     lats_view: () => lats,
     build_index() {},
-    query_index(start, end, minLon, minLat, maxLon, maxLat, laneCount) {
-      const [lo, hi] = start <= end ? [start, end] : [end, start];
-      count = 0;
-      for (let i = 0; i < starts.length; i += 1) {
-        const a = Math.min(starts[i], ends[i]);
-        const b = Math.max(starts[i], ends[i]);
-        if (b < lo || a > hi) continue;
-        if (lons[i] < minLon || lons[i] > maxLon || lats[i] < minLat || lats[i] > maxLat) continue;
-        out[count] = i;
-        lanes[count] = count % Math.max(1, laneCount);
-        count += 1;
-      }
-      return count;
+    query_index: query,
+    scrub_frame(year, minLon, minLat, maxLon, maxLat) {
+      return query(year, year, minLon, minLat, maxLon, maxLat, 3);
     },
     indices_view: () => out.subarray(0, count),
     lanes_view: () => lanes.subarray(0, count),
@@ -124,6 +136,18 @@ describe('zero-copy Wasm index', () => {
     const spatial = timeline?.query(-100, 250, [70, 20, 90, 30], 2);
     expect([...(spatial?.indices ?? [])]).toEqual([0]);
     expect(spatial?.count).toBe(1);
+  });
+
+  it('fuses year, viewport and lanes through scrub_frame', () => {
+    const timeline = createZeroCopyTimeline(fakeZeroCopy(), events);
+    const result = timeline?.scrub(1250, [-180, -90, 180, 90]);
+    expect(result?.count).toBe(1);
+    expect([...(result?.indices ?? [])]).toEqual([2]);
+    // Without the fused export the adapter falls back to query(year, year).
+    const withoutScrub = fakeZeroCopy();
+    delete withoutScrub.scrub_frame;
+    const fallback = createZeroCopyTimeline(withoutScrub, events);
+    expect([...(fallback?.scrub(1250)?.indices ?? [])]).toEqual([2]);
   });
 
   it('matches the TS interval fallback on random data', () => {

@@ -1,5 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+  ERA_MEMORY_CACHE_LIMIT,
+  clearEraMemoryCache,
+  eraMemoryCacheSize,
   loadEraBoundaries,
   loadEraManifest,
   parseEraCollection,
@@ -170,6 +173,7 @@ describe('era collection validation', () => {
 describe('loading bundled eras', () => {
   beforeEach(() => {
     window.localStorage.clear();
+    clearEraMemoryCache();
   });
 
   it('fetches manifest + era, validates, caches and falls back to cache', async () => {
@@ -198,5 +202,60 @@ describe('loading bundled eras', () => {
     const fetchImpl = vi.fn(async () => jsonResponse({}, false)) as unknown as FetchLike;
     await expect(loadEraManifest(fetchImpl, '/')).resolves.toBeNull();
     await expect(loadEraBoundaries({ year: 1757, fetchImpl })).resolves.toBeNull();
+  });
+});
+
+describe('parsed era LRU', () => {
+  beforeEach(() => {
+    window.localStorage.clear();
+    clearEraMemoryCache();
+  });
+
+  it('reuses the parsed collection for repeat era loads', async () => {
+    let eraFetches = 0;
+    const fetchImpl = vi.fn(async (input: string) => {
+      if (input.includes('manifest.json')) return jsonResponse(manifestRaw);
+      if (input.includes('.geojson')) {
+        eraFetches += 1;
+        return jsonResponse(collectionRaw);
+      }
+      return jsonResponse({}, false);
+    }) as unknown as FetchLike;
+    const first = await loadEraBoundaries({ year: 1757, fetchImpl, useCache: false });
+    const second = await loadEraBoundaries({ year: 1758, fetchImpl, useCache: false });
+    expect(eraFetches).toBe(1);
+    expect(second?.source).toBe('cache');
+    expect(second?.collection).toBe(first?.collection);
+  });
+
+  it('derives bbox views from the full cached collection', async () => {
+    const fetchImpl = vi.fn(async (input: string) => {
+      if (input.includes('manifest.json')) return jsonResponse(manifestRaw);
+      return jsonResponse(collectionRaw);
+    }) as unknown as FetchLike;
+    const full = await loadEraBoundaries({ year: 1757, fetchImpl, useCache: false });
+    const bengal = await loadEraBoundaries({ year: 1757, fetchImpl, useCache: false, bbox: [85, 21, 92, 27] });
+    expect(full?.collection.features).toHaveLength(2);
+    expect(bengal?.collection.features.map((feature) => feature.properties.polity)).toEqual(['Mughal Empire']);
+  });
+
+  it('evicts the least recently used era beyond the cap', async () => {
+    const fetches: string[] = [];
+    const fetchImpl = vi.fn(async (input: string) => {
+      if (input.includes('manifest.json')) return jsonResponse(manifestRaw);
+      fetches.push(input);
+      return jsonResponse(collectionRaw);
+    }) as unknown as FetchLike;
+    for (const year of [-3000, 1715, 1783, 1815, 1878, 1945, 1960]) {
+      await loadEraBoundaries({ year, fetchImpl, useCache: false });
+    }
+    expect(eraMemoryCacheSize()).toBe(ERA_MEMORY_CACHE_LIMIT);
+    const before = fetches.length;
+    // 1960 is the most recent, so it is still cached...
+    await loadEraBoundaries({ year: 1960, fetchImpl, useCache: false });
+    expect(fetches.length).toBe(before);
+    // ...while -3000 was evicted and must be fetched again.
+    await loadEraBoundaries({ year: -3000, fetchImpl, useCache: false });
+    expect(fetches.length).toBe(before + 1);
   });
 });

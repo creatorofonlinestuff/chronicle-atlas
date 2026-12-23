@@ -38,6 +38,8 @@ export interface ZeroCopyWasmTimeline extends WasmTimelineModule {
     maxLat: number,
     laneCount: number,
   ) => number;
+  /** Fused temporal + spatial + lane pass over the prepared index. */
+  scrub_frame?: (year: number, minLon: number, minLat: number, maxLon: number, maxLat: number) => number;
   indices_view?: () => Uint32Array;
   lanes_view?: () => Uint32Array;
 }
@@ -60,6 +62,8 @@ export interface ZeroCopyQuery {
 export interface ZeroCopyTimeline {
   size: number;
   query: (start: number, end: number, bbox?: [number, number, number, number], laneCount?: number) => ZeroCopyQuery;
+  /** One fused pass for frame-pacing scrubs; falls back to query(year, year). */
+  scrub: (year: number, bbox?: [number, number, number, number]) => ZeroCopyQuery;
 }
 
 export function supportsZeroCopy(wasm?: WasmTimelineModule | null): wasm is ZeroCopyWasmTimeline {
@@ -100,10 +104,25 @@ export function createZeroCopyTimeline(
     lats[index] = events[index].lat;
   }
   module.build_index?.();
+  const query = (
+    start: number,
+    end: number,
+    bbox: [number, number, number, number] = [-180, -90, 180, 90],
+    laneCount = 3,
+  ): ZeroCopyQuery => {
+    const count = module.query_index?.(start, end, bbox[0], bbox[1], bbox[2], bbox[3], laneCount) ?? 0;
+    return {
+      count,
+      indices: module.indices_view?.() ?? new Uint32Array(0),
+      lanes: module.lanes_view?.() ?? new Uint32Array(0),
+    };
+  };
   return {
     size: events.length,
-    query: (start, end, bbox = [-180, -90, 180, 90], laneCount = 3) => {
-      const count = module.query_index?.(start, end, bbox[0], bbox[1], bbox[2], bbox[3], laneCount) ?? 0;
+    query,
+    scrub: (year, bbox = [-180, -90, 180, 90]) => {
+      if (!module.scrub_frame) return query(year, year, bbox, 3);
+      const count = module.scrub_frame(year, bbox[0], bbox[1], bbox[2], bbox[3]);
       return {
         count,
         indices: module.indices_view?.() ?? new Uint32Array(0),

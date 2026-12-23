@@ -15,6 +15,7 @@ import { bboxForHubs, voronoiGeoJSON, weightedVoronoi } from '../sim/voronoi';
 import {
   entropyHeatmapFeatures,
   epidemicFrontFeatures,
+  eraSourceKey,
   isochroneFeatures,
   reconEllipseFeature,
   supplyFlowFeatures,
@@ -121,6 +122,13 @@ export function MapWorkspace(props: MapWorkspaceProps) {
   const overlays: MapOverlays = props.overlays ?? { particles: true, epidemic: false, isochrones: false };
   const containerRef = useRef<HTMLDivElement | null>(null);
   const refs = useRef<MapRefs>({ map: null, markers: [], placeMarkers: [], loaded: false });
+  // Era-gated boundary source updates: one entry per era transition, coalesced
+  // into a single animation frame with an epoch cancellation token.
+  const boundaryGate = useRef<{ key: string; frame: number; epoch: number }>({
+    key: 'init',
+    frame: 0,
+    epoch: 0,
+  });
   const [mapReady, setMapReady] = useState(false);
   const [frozenMap, setFrozenMap] = useState<string | null>(null);
   const callbacks = useRef({
@@ -465,11 +473,31 @@ export function MapWorkspace(props: MapWorkspaceProps) {
   useEffect(() => {
     const map = refs.current.map;
     if (!map || !refs.current.loaded) return;
-    setSourceData(map, 'historical-boundaries', props.historicalBoundaries ?? EMPTY_FC);
+    const data = props.historicalBoundaries ?? null;
+    const key = eraSourceKey(data);
+    const gate = boundaryGate.current;
+    // Same era: never re-send the polygons to MapLibre's worker.
+    if (gate.key === key) return;
+    gate.key = key;
+    gate.epoch += 1;
+    const epoch = gate.epoch;
+    if (gate.frame) cancelAnimationFrame(gate.frame);
+    // Coalesce rapid era transitions into one source update per frame.
+    gate.frame = requestAnimationFrame(() => {
+      if (boundaryGate.current.epoch !== epoch) return;
+      setSourceData(map, 'historical-boundaries', data ?? EMPTY_FC);
+      gate.frame = 0;
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [props.historicalBoundaries, mapReady]);
+
+  useEffect(() => {
+    const map = refs.current.map;
+    if (!map || !refs.current.loaded) return;
     if (map.getLayer('boundaries')) {
       map.setPaintProperty('boundaries', 'line-opacity', props.hideModernBoundaries ? 0 : 0.7);
     }
-  }, [props.historicalBoundaries, props.hideModernBoundaries, mapReady]);
+  }, [props.hideModernBoundaries, mapReady]);
 
   useEffect(() => {
     const map = refs.current.map;
@@ -663,7 +691,7 @@ export function MapWorkspace(props: MapWorkspaceProps) {
 
   useEffect(() => {
     const map = refs.current.map;
-    if (!map) return;
+    if (!map || props.paused) return;
     const patterns: number[][] = [
       [2, 2],
       [1.5, 2.5],
@@ -678,7 +706,7 @@ export function MapWorkspace(props: MapWorkspaceProps) {
       i++;
     }, 220);
     return () => window.clearInterval(timer);
-  }, []);
+  }, [props.paused]);
 
   return (
     <div className="map-canvas-wrap">

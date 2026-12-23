@@ -27,7 +27,7 @@ export interface FrameStats {
 
 export const STRESS_MIN_YEAR = -2600;
 export const STRESS_MAX_YEAR = 1991;
-export const STRESS_MAX_EVENTS = 2000;
+export const STRESS_MAX_EVENTS = 5000;
 
 function mulberry32(seed: number): () => number {
   let a = seed >>> 0;

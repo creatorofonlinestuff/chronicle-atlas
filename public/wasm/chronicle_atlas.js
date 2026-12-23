@@ -182,6 +182,21 @@ export function query_index(start, end, min_lon, min_lat, max_lon, max_lat, lane
 }
 
 /**
+ * Single fused pass for frame-pacing stress: filter by year, cull by
+ * viewport, pack lanes.
+ * @param {number} year
+ * @param {number} min_lon
+ * @param {number} min_lat
+ * @param {number} max_lon
+ * @param {number} max_lat
+ * @returns {number}
+ */
+export function scrub_frame(year, min_lon, min_lat, max_lon, max_lat) {
+    const ret = wasm.scrub_frame(year, min_lon, min_lat, max_lon, max_lat);
+    return ret >>> 0;
+}
+
+/**
  * Zero-copy view into WebAssembly linear memory. The caller must fill it
  * before the next Wasm call that can reallocate the buffer.
  * @returns {Float64Array}
