@@ -79,7 +79,16 @@ Verify locally first with `npm run build; npm run preview` (http://localhost:417
 
 ## Current test tallies
 
-Vitest 673, pytest 87, Go 42, Rust 20.
+Vitest 686, pytest 88, Go 42, Rust 20. Playwright E2E 12 (`npm run test:e2e`).
+
+## Phase 6 additions
+
+- **Compute-timed performance gate** (`scripts/perf-audit.mjs`) - rAF callbacks and input dispatch are timed directly, so the gate asserts main-thread work median < 2 ms and p99 < 8 ms alongside wall-clock median <= 16.7 ms and 0 MB heap growth. All nine passes (2,000 / 5,000 / 10,000 events x 3) recorded work median 0.2-0.3 ms and p99 <= 0.8 ms, immune to host preemption. The Wasm adapter caches its typed-array views and reuses one result object per query.
+- **Damped temporal shockwave** (`src/lib/shockwave.ts`) - bounded relaxation over forward-in-time edges with per-type transmission and exp(-lambda*dt) attenuation; integrates with counterfactual severing. Mirrored in Rust (`propagate_shockwave`), Python and Go against the shared `shockwave` fixture (<= 1e-9). The comparison view exposes the seed selector, arrival/amplitude table and ripple tracing.
+- **Five-locale i18n + RTL** (`src/i18n/`) - en/hi/es/fr/ar dictionaries with a zero-missing-key gate, `dir` switching, and logical CSS properties. Playwright verifies 0 px horizontal overflow and 0 Axe violations for every locale at 1440x900 and 390x844.
+- **Full-state deep links** (`src/lib/deepLink.ts`) - `?severed=` edge keys, `?shock=` seed and `?lang=` round-trip with the existing year/pair/edges/camera parameters while preserving unknown parameters like `?stress=`.
+- **Lazy cartographic exporter** (`src/lib/cartoExport.ts`, `ExportDrawer`) - stable JSON dossier, escaped BibTeX entry and a browser-composited PNG map snapshot with year, polity legend and GPL-3.0 attribution watermark.
+- **Permanent E2E suite** (`e2e/`, `playwright.config.ts`) - `@playwright/test` + `@axe-core/playwright` wired as `npm run test:e2e`; polity/counterfactual inspection, shockwave/deep-link restoration and the locale/RTL/Axe matrix.
 
 ## Phase 5 additions
 
