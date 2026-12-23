@@ -17,5 +17,5 @@
     "noFallthroughCasesInSwitch": true,
     "types": ["vite/client", "vitest/globals"]
   },
-  "include": ["src", "api", "shared", "vite.config.ts"]
+  "include": ["src", "api", "tests", "shared", "vite.config.ts"]
 }

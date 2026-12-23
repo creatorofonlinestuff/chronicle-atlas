@@ -17,7 +17,7 @@ import {
   shouldRetry,
   ungroundedYears,
   type ProviderAdapter,
-} from './oracleGate';
+} from '../../api/case-oracle';
 
 const secret = 'x'.repeat(32);
 const adapter: ProviderAdapter = {
@@ -278,3 +278,4 @@ describe('diagnostic headers', () => {
     });
   });
 });
+

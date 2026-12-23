@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
-import { CircuitBreakers } from './oracleGate';
-import { handleOracle, type OracleRequest, type OracleResponse } from './oracleHandler';
+import { CircuitBreakers } from '../../api/case-oracle';
+import { handleOracle, type OracleRequest, type OracleResponse } from '../../api/case-oracle';
 
 const SECRET = 's'.repeat(32);
 const ENV = {
@@ -242,3 +242,4 @@ describe('case oracle handler', () => {
     expect(sleeps).toEqual([250]);
   });
 });
+
