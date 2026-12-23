@@ -25,5 +25,41 @@
     "outside": [15, 5],
     "expected_inside": true,
     "expected_outside": false
+  },
+  "elapsed_years": {
+    "note": "Historical year numbering has no year 0 (1 BCE = -1, 1 CE = +1), so a cross-BCE/CE span loses one year. year === 0 is invalid input.",
+    "pairs": [[-44, 14], [-1, 1], [-2600, -1900], [77, 1757], [1757, 1991], [14, -44]],
+    "expected": [57, 1, 700, 1680, 234, 57],
+    "invalid": [0]
+  },
+  "haversine": {
+    "radius_km": 6371,
+    "tolerance_km": 1e-6,
+    "pairs": [
+      { "from": [0, 0], "to": [0, 0] },
+      { "from": [0, 0], "to": [180, 0] },
+      { "from": [0, 90], "to": [0, -90] },
+      { "from": [77.209, 28.6139], "to": [88.3639, 22.5726] },
+      { "from": [-74.006, 40.7128], "to": [139.6917, 35.6895] }
+    ],
+    "expected_km": [0, 20015.086796021, 20015.086796021, 1303.833468587, 10848.80799768]
+  },
+  "causal_path": {
+    "nodes": ["a", "b", "c", "d", "e"],
+    "edges": [
+      { "from": "a", "to": "b", "weight": 2.5 },
+      { "from": "b", "to": "c", "weight": 1 },
+      { "from": "a", "to": "c", "weight": 5 },
+      { "from": "c", "to": "d", "weight": 2 },
+      { "from": "d", "to": "b", "weight": 0.5 }
+    ],
+    "from": "a",
+    "to": "d",
+    "expected_distance": 5.5,
+    "expected_path": ["a", "b", "c", "d"],
+    "unreachable": { "from": "d", "to": "a" },
+    "cycle_start": "b",
+    "expected_cycle": ["b", "c", "d", "b"],
+    "acyclic_start": "e"
   }
 }

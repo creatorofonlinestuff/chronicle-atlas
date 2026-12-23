@@ -36,6 +36,38 @@ type kernelFixture struct {
 		ExpectedInside  bool        `json:"expected_inside"`
 		ExpectedOutside bool        `json:"expected_outside"`
 	} `json:"point_in_polygon"`
+	ElapsedYears struct {
+		Pairs    [][]float64 `json:"pairs"`
+		Expected []float64   `json:"expected"`
+		Invalid  []float64   `json:"invalid"`
+	} `json:"elapsed_years"`
+	Haversine struct {
+		ToleranceKm float64 `json:"tolerance_km"`
+		Pairs       []struct {
+			From []float64 `json:"from"`
+			To   []float64 `json:"to"`
+		} `json:"pairs"`
+		ExpectedKm []float64 `json:"expected_km"`
+	} `json:"haversine"`
+	CausalPath struct {
+		Nodes []string `json:"nodes"`
+		Edges []struct {
+			From   string  `json:"from"`
+			To     string  `json:"to"`
+			Weight float64 `json:"weight"`
+		} `json:"edges"`
+		From             string   `json:"from"`
+		To               string   `json:"to"`
+		ExpectedDistance float64  `json:"expected_distance"`
+		ExpectedPath     []string `json:"expected_path"`
+		Unreachable      struct {
+			From string `json:"from"`
+			To   string `json:"to"`
+		} `json:"unreachable"`
+		CycleStart    string   `json:"cycle_start"`
+		ExpectedCycle []string `json:"expected_cycle"`
+		AcyclicStart  string   `json:"acyclic_start"`
+	} `json:"causal_path"`
 }
 
 func eventsInRange(events []float64, start, end float64) []uint32 {
@@ -110,6 +142,150 @@ func pointInRing(point []float64, ring [][]float64) bool {
 	return inside
 }
 
+func elapsedYears(a, b float64) (float64, bool) {
+	if math.IsNaN(a) || math.IsNaN(b) || math.IsInf(a, 0) || math.IsInf(b, 0) || a == 0 || b == 0 {
+		return 0, false
+	}
+	lo, hi := a, b
+	if lo > hi {
+		lo, hi = hi, lo
+	}
+	span := hi - lo
+	if lo < 0 && hi > 0 {
+		span -= 1
+	}
+	return span, true
+}
+
+func haversineKm(from, to []float64) float64 {
+	const radius = 6371.0
+	rad := func(degrees float64) float64 { return degrees * math.Pi / 180 }
+	lat1, lat2 := rad(from[1]), rad(to[1])
+	dLat := rad(to[1] - from[1])
+	dLon := rad(to[0] - from[0])
+	h := math.Pow(math.Sin(dLat/2), 2) + math.Cos(lat1)*math.Cos(lat2)*math.Pow(math.Sin(dLon/2), 2)
+	return 2 * radius * math.Asin(math.Min(1, math.Sqrt(h)))
+}
+
+type kernelEdge struct {
+	from, to int
+	weight   float64
+}
+
+func weightedShortestPath(nodeCount int, edges []kernelEdge, from, to int) (float64, []int, bool) {
+	if from < 0 || to < 0 || from >= nodeCount || to >= nodeCount {
+		return 0, nil, false
+	}
+	usable := make([]kernelEdge, 0, len(edges))
+	for _, edge := range edges {
+		if edge.from < 0 || edge.to < 0 || edge.from >= nodeCount || edge.to >= nodeCount {
+			continue
+		}
+		if math.IsNaN(edge.weight) || math.IsInf(edge.weight, 0) || edge.weight < 0 {
+			return 0, nil, false
+		}
+		usable = append(usable, edge)
+	}
+	distance := make([]float64, nodeCount)
+	previous := make([]int, nodeCount)
+	visited := make([]bool, nodeCount)
+	for i := range distance {
+		distance[i] = math.Inf(1)
+		previous[i] = -1
+	}
+	distance[from] = 0
+	for {
+		current := -1
+		for id := 0; id < nodeCount; id++ {
+			if visited[id] || math.IsInf(distance[id], 1) {
+				continue
+			}
+			if current < 0 || distance[id] < distance[current] || (distance[id] == distance[current] && id < current) {
+				current = id
+			}
+		}
+		if current < 0 || current == to {
+			break
+		}
+		visited[current] = true
+		for _, edge := range usable {
+			if edge.from != current {
+				continue
+			}
+			candidate := distance[current] + edge.weight
+			if candidate < distance[edge.to] {
+				distance[edge.to] = candidate
+				previous[edge.to] = current
+			}
+		}
+	}
+	if math.IsInf(distance[to], 1) {
+		return 0, nil, false
+	}
+	path := []int{to}
+	for cursor := to; cursor != from; {
+		cursor = previous[cursor]
+		if cursor < 0 {
+			return 0, nil, false
+		}
+		path = append(path, cursor)
+	}
+	slices.Reverse(path)
+	return distance[to], path, true
+}
+
+func causalCycle(nodeCount int, edges []kernelEdge, start int) []int {
+	if start < 0 || start >= nodeCount {
+		return nil
+	}
+	usable := make([]kernelEdge, 0, len(edges))
+	for _, edge := range edges {
+		if edge.from >= 0 && edge.to >= 0 && edge.from < nodeCount && edge.to < nodeCount {
+			usable = append(usable, edge)
+		}
+	}
+	onStack := make([]bool, nodeCount)
+	done := make([]bool, nodeCount)
+	stack := []int{}
+	var visit func(int) []int
+	visit = func(id int) []int {
+		stack = append(stack, id)
+		onStack[id] = true
+		for _, edge := range usable {
+			if edge.from != id {
+				continue
+			}
+			next := edge.to
+			if onStack[next] {
+				at := 0
+				for position, node := range stack {
+					if node == next {
+						at = position
+						break
+					}
+				}
+				cycle := append(append([]int{}, stack[at:]...), next)
+				stack = stack[:len(stack)-1]
+				onStack[id] = false
+				return cycle
+			}
+			if done[next] {
+				continue
+			}
+			if found := visit(next); found != nil {
+				stack = stack[:len(stack)-1]
+				onStack[id] = false
+				return found
+			}
+		}
+		stack = stack[:len(stack)-1]
+		onStack[id] = false
+		done[id] = true
+		return nil
+	}
+	return visit(start)
+}
+
 func TestSharedCrossLanguageFixture(t *testing.T) {
 	raw, err := os.ReadFile("../tests/fixtures/timeline_kernel.json")
 	if err != nil {
@@ -136,5 +312,81 @@ func TestSharedCrossLanguageFixture(t *testing.T) {
 	}
 	if got := pointInRing(fixture.PointInPolygon.Outside, fixture.PointInPolygon.Ring); got != fixture.PointInPolygon.ExpectedOutside {
 		t.Fatalf("point outside: got %v want %v", got, fixture.PointInPolygon.ExpectedOutside)
+	}
+}
+
+func TestSharedKernelExtensions(t *testing.T) {
+	raw, err := os.ReadFile("../tests/fixtures/timeline_kernel.json")
+	if err != nil {
+		t.Fatalf("read fixture: %v", err)
+	}
+	var fixture kernelFixture
+	if err := json.Unmarshal(raw, &fixture); err != nil {
+		t.Fatalf("parse fixture: %v", err)
+	}
+	for index, pair := range fixture.ElapsedYears.Pairs {
+		got, ok := elapsedYears(pair[0], pair[1])
+		if !ok || got != fixture.ElapsedYears.Expected[index] {
+			t.Fatalf("elapsed years %v: got %v (%v) want %v", pair, got, ok, fixture.ElapsedYears.Expected[index])
+		}
+	}
+	for _, invalid := range fixture.ElapsedYears.Invalid {
+		if _, ok := elapsedYears(invalid, 100); ok {
+			t.Fatalf("elapsed years accepted invalid year %v", invalid)
+		}
+		if _, ok := elapsedYears(-100, invalid); ok {
+			t.Fatalf("elapsed years accepted invalid year %v", invalid)
+		}
+	}
+	for index, pair := range fixture.Haversine.Pairs {
+		want := fixture.Haversine.ExpectedKm[index]
+		if got := haversineKm(pair.From, pair.To); math.Abs(got-want) >= fixture.Haversine.ToleranceKm {
+			t.Fatalf("haversine %v->%v: got %v want %v", pair.From, pair.To, got, want)
+		}
+		if got := haversineKm(pair.To, pair.From); math.Abs(got-want) >= fixture.Haversine.ToleranceKm {
+			t.Fatalf("haversine %v->%v: got %v want %v", pair.To, pair.From, got, want)
+		}
+	}
+	causal := fixture.CausalPath
+	index := func(name string) int {
+		for position, node := range causal.Nodes {
+			if node == name {
+				return position
+			}
+		}
+		t.Fatalf("unknown fixture node %q", name)
+		return -1
+	}
+	edges := make([]kernelEdge, 0, len(causal.Edges))
+	for _, edge := range causal.Edges {
+		edges = append(edges, kernelEdge{from: index(edge.From), to: index(edge.To), weight: edge.Weight})
+	}
+	distance, path, ok := weightedShortestPath(len(causal.Nodes), edges, index(causal.From), index(causal.To))
+	if !ok {
+		t.Fatal("expected a causal path")
+	}
+	if math.Abs(distance-causal.ExpectedDistance) > 1e-12 {
+		t.Fatalf("path distance: got %v want %v", distance, causal.ExpectedDistance)
+	}
+	pathNames := make([]string, 0, len(path))
+	for _, node := range path {
+		pathNames = append(pathNames, causal.Nodes[node])
+	}
+	if !slices.Equal(pathNames, causal.ExpectedPath) {
+		t.Fatalf("path: got %v want %v", pathNames, causal.ExpectedPath)
+	}
+	if _, _, ok := weightedShortestPath(len(causal.Nodes), edges, index(causal.Unreachable.From), index(causal.Unreachable.To)); ok {
+		t.Fatal("expected the unreachable pair to have no path")
+	}
+	cycle := causalCycle(len(causal.Nodes), edges, index(causal.CycleStart))
+	cycleNames := make([]string, 0, len(cycle))
+	for _, node := range cycle {
+		cycleNames = append(cycleNames, causal.Nodes[node])
+	}
+	if !slices.Equal(cycleNames, causal.ExpectedCycle) {
+		t.Fatalf("cycle: got %v want %v", cycleNames, causal.ExpectedCycle)
+	}
+	if cycle := causalCycle(len(causal.Nodes), edges, index(causal.AcyclicStart)); cycle != nil {
+		t.Fatalf("expected no cycle from %q, got %v", causal.AcyclicStart, cycle)
 	}
 }

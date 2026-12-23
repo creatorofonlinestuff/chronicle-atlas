@@ -103,6 +103,156 @@ pub fn effective_sample_size(weights: &[f64]) -> f64 {
     }
 }
 
+// ---------------------------------------------------------------------------
+// Cross-language kernel helpers (mirrored by TypeScript, Python and Go)
+// ---------------------------------------------------------------------------
+
+/// Elapsed years between two historical years. Historical numbering has no
+/// year 0 (1 BCE = -1, 1 CE = +1), so a cross-era span loses one year.
+/// Returns None when either year is 0 or non-finite.
+pub fn elapsed_years(a: f64, b: f64) -> Option<f64> {
+    if !a.is_finite() || !b.is_finite() || a == 0.0 || b == 0.0 {
+        return None;
+    }
+    let (lo, hi) = if a <= b { (a, b) } else { (b, a) };
+    Some(hi - lo - if lo < 0.0 && hi > 0.0 { 1.0 } else { 0.0 })
+}
+
+/// Great-circle distance in km on a sphere of radius 6371 km. Points are
+/// (longitude, latitude) in degrees.
+pub fn haversine_km(from: (f64, f64), to: (f64, f64)) -> f64 {
+    let radius = 6371.0;
+    let rad = |degrees: f64| degrees.to_radians();
+    let d_lat = rad(to.1 - from.1);
+    let d_lon = rad(to.0 - from.0);
+    let lat1 = rad(from.1);
+    let lat2 = rad(to.1);
+    let h = (d_lat / 2.0).sin().powi(2) + lat1.cos() * lat2.cos() * (d_lon / 2.0).sin().powi(2);
+    2.0 * radius * h.sqrt().min(1.0).asin()
+}
+
+/// Weighted directed edge for the shared causal-path fixture.
+#[derive(Debug, Clone, Copy)]
+pub struct KernelEdge {
+    pub from: u32,
+    pub to: u32,
+    pub weight: f64,
+}
+
+/// Dijkstra over non-negative weighted directed edges. Ties break toward the
+/// lowest node index so every language returns the same path.
+pub fn weighted_shortest_path(
+    node_count: usize,
+    edges: &[KernelEdge],
+    from: u32,
+    to: u32,
+) -> Option<(f64, Vec<u32>)> {
+    if from as usize >= node_count || to as usize >= node_count {
+        return None;
+    }
+    let usable: Vec<&KernelEdge> = edges
+        .iter()
+        .filter(|edge| (edge.from as usize) < node_count && (edge.to as usize) < node_count)
+        .collect();
+    if usable.iter().any(|edge| !edge.weight.is_finite() || edge.weight < 0.0) {
+        return None;
+    }
+    let mut distance = vec![f64::INFINITY; node_count];
+    let mut previous: Vec<Option<u32>> = vec![None; node_count];
+    let mut visited = vec![false; node_count];
+    distance[from as usize] = 0.0;
+    loop {
+        let mut current: Option<usize> = None;
+        for id in 0..node_count {
+            if visited[id] || !distance[id].is_finite() {
+                continue;
+            }
+            current = match current {
+                None => Some(id),
+                Some(best) if distance[id] < distance[best] => Some(id),
+                Some(best) if distance[id] == distance[best] && id < best => Some(id),
+                other => other,
+            };
+        }
+        let Some(current) = current else { break };
+        if current == to as usize {
+            break;
+        }
+        visited[current] = true;
+        for edge in &usable {
+            if edge.from as usize != current {
+                continue;
+            }
+            let target = edge.to as usize;
+            let candidate = distance[current] + edge.weight;
+            if candidate < distance[target] {
+                distance[target] = candidate;
+                previous[target] = Some(current as u32);
+            }
+        }
+    }
+    if !distance[to as usize].is_finite() {
+        return None;
+    }
+    let mut path = vec![to];
+    let mut cursor = to;
+    while cursor != from {
+        cursor = previous[cursor as usize]?;
+        path.push(cursor);
+    }
+    path.reverse();
+    Some((distance[to as usize], path))
+}
+
+/// First directed cycle reachable from `start`, as a closed path, or None.
+pub fn causal_cycle(node_count: usize, edges: &[KernelEdge], start: u32) -> Option<Vec<u32>> {
+    if start as usize >= node_count {
+        return None;
+    }
+    let usable: Vec<KernelEdge> = edges
+        .iter()
+        .copied()
+        .filter(|edge| (edge.from as usize) < node_count && (edge.to as usize) < node_count)
+        .collect();
+    fn visit(
+        id: u32,
+        edges: &[KernelEdge],
+        on_stack: &mut [bool],
+        done: &mut [bool],
+        stack: &mut Vec<u32>,
+    ) -> Option<Vec<u32>> {
+        stack.push(id);
+        on_stack[id as usize] = true;
+        for edge in edges.iter().filter(|edge| edge.from == id) {
+            let next = edge.to;
+            if on_stack[next as usize] {
+                let at = stack.iter().position(|node| *node == next).unwrap_or(0);
+                let mut cycle = stack[at..].to_vec();
+                cycle.push(next);
+                stack.pop();
+                on_stack[id as usize] = false;
+                return Some(cycle);
+            }
+            if done[next as usize] {
+                continue;
+            }
+            if let Some(found) = visit(next, edges, on_stack, done, stack) {
+                stack.pop();
+                on_stack[id as usize] = false;
+                return Some(found);
+            }
+        }
+        stack.pop();
+        on_stack[id as usize] = false;
+        done[id as usize] = true;
+        None
+    }
+    let mut on_stack = vec![false; node_count];
+    let mut done = vec![false; node_count];
+    let mut stack = Vec::new();
+    visit(start, &usable, &mut on_stack, &mut done, &mut stack)
+}
+
 /// Indices of point events whose year lies in the inclusive range.
 /// The range is normalised, so `(1991, -2600)` is the same interval.
 pub fn events_in_range(events: &[f64], start: f64, end: f64) -> Vec<u32> {
@@ -460,6 +610,13 @@ impl TimelineIndex {
         self.last_count = count;
         count
     }
+
+    /// Fused scrub pass: temporal segment-tree filter + spatial grid culling +
+    /// lane packing in one call. This is the single Wasm entry point used by
+    /// the frame-pacing stress path.
+    pub fn scrub_frame(&mut self, year: f64, min_lon: f64, min_lat: f64, max_lon: f64, max_lat: f64) -> usize {
+        self.query(year, year, min_lon, min_lat, max_lon, max_lat, 3)
+    }
 }
 
 #[cfg(feature = "wasm")]
@@ -532,6 +689,16 @@ mod wasm_api {
         INDEX.with(|cell| {
             cell.borrow_mut()
                 .query(start, end, min_lon, min_lat, max_lon, max_lat, lane_count) as u32
+        })
+    }
+
+    /// Single fused pass for frame-pacing stress: filter by year, cull by
+    /// viewport, pack lanes.
+    #[wasm_bindgen]
+    pub fn scrub_frame(year: f64, min_lon: f64, min_lat: f64, max_lon: f64, max_lat: f64) -> u32 {
+        INDEX.with(|cell| {
+            cell.borrow_mut()
+                .scrub_frame(year, min_lon, min_lat, max_lon, max_lat) as u32
         })
     }
 
@@ -895,5 +1062,122 @@ mod tests {
         assert!((effective_sample_size(&[1.0, 0.0, 0.0, 0.0]) - 1.0).abs() < 1e-12);
         assert_eq!(effective_sample_size(&[0.0, 0.0]), 0.0);
         assert!(effective_sample_size(&[f64::NAN]).is_nan());
+    }
+
+    #[test]
+    fn shared_kernel_extensions_match() {
+        let raw = include_str!("../../tests/fixtures/timeline_kernel.json");
+        let value: serde_json::Value = serde_json::from_str(raw).expect("valid fixture json");
+
+        let elapsed = &value["elapsed_years"];
+        for (pair, want) in elapsed["pairs"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .zip(elapsed["expected"].as_array().unwrap())
+        {
+            let a = pair[0].as_f64().unwrap();
+            let b = pair[1].as_f64().unwrap();
+            assert_eq!(elapsed_years(a, b), Some(want.as_f64().unwrap()), "{a}..{b}");
+        }
+        for invalid in elapsed["invalid"].as_array().unwrap() {
+            let year = invalid.as_f64().unwrap();
+            assert_eq!(elapsed_years(year, 100.0), None);
+            assert_eq!(elapsed_years(-100.0, year), None);
+        }
+
+        let haversine = &value["haversine"];
+        let tolerance = haversine["tolerance_km"].as_f64().unwrap();
+        for (pair, want) in haversine["pairs"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .zip(haversine["expected_km"].as_array().unwrap())
+        {
+            let from = (pair["from"][0].as_f64().unwrap(), pair["from"][1].as_f64().unwrap());
+            let to = (pair["to"][0].as_f64().unwrap(), pair["to"][1].as_f64().unwrap());
+            let want = want.as_f64().unwrap();
+            assert!((haversine_km(from, to) - want).abs() < tolerance, "{from:?} -> {to:?}");
+            assert!((haversine_km(to, from) - want).abs() < tolerance);
+        }
+
+        let causal = &value["causal_path"];
+        let nodes: Vec<&str> = causal["nodes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|node| node.as_str().unwrap())
+            .collect();
+        let index = |name: &str| nodes.iter().position(|node| *node == name).expect(name) as u32;
+        let edges: Vec<KernelEdge> = causal["edges"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|edge| KernelEdge {
+                from: index(edge["from"].as_str().unwrap()),
+                to: index(edge["to"].as_str().unwrap()),
+                weight: edge["weight"].as_f64().unwrap(),
+            })
+            .collect();
+        let (distance, path) =
+            weighted_shortest_path(nodes.len(), &edges, index(causal["from"].as_str().unwrap()), index(causal["to"].as_str().unwrap()))
+                .expect("path");
+        assert!((distance - causal["expected_distance"].as_f64().unwrap()).abs() < 1e-12);
+        let path_names: Vec<&str> = path.iter().map(|node| nodes[*node as usize]).collect();
+        let expected_path: Vec<&str> = causal["expected_path"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|node| node.as_str().unwrap())
+            .collect();
+        assert_eq!(path_names, expected_path);
+        let unreachable = &causal["unreachable"];
+        assert!(weighted_shortest_path(
+            nodes.len(),
+            &edges,
+            index(unreachable["from"].as_str().unwrap()),
+            index(unreachable["to"].as_str().unwrap()),
+        )
+        .is_none());
+        let cycle: Vec<&str> = causal_cycle(nodes.len(), &edges, index(causal["cycle_start"].as_str().unwrap()))
+            .expect("cycle")
+            .iter()
+            .map(|node| nodes[*node as usize])
+            .collect();
+        let expected_cycle: Vec<&str> = causal["expected_cycle"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|node| node.as_str().unwrap())
+            .collect();
+        assert_eq!(cycle, expected_cycle);
+        assert!(causal_cycle(nodes.len(), &edges, index(causal["acyclic_start"].as_str().unwrap())).is_none());
+    }
+
+    #[test]
+    fn scrub_frame_5000_event_budget() {
+        use std::time::Instant;
+        let mut seed = 1234u64;
+        let mut index = TimelineIndex::default();
+        index.prepare(5000);
+        for i in 0..5000 {
+            let anchor = lcg(&mut seed) * 4500.0 - 2500.0;
+            index.starts[i] = anchor;
+            index.ends[i] = anchor + lcg(&mut seed) * 500.0;
+            index.lons[i] = lcg(&mut seed) * 340.0 - 170.0;
+            index.lats[i] = lcg(&mut seed) * 160.0 - 80.0;
+        }
+        index.build();
+        let queries = 2000;
+        let clock = Instant::now();
+        let mut total = 0usize;
+        for step in 0..queries {
+            let year = -2600.0 + (step as f64 / queries as f64) * 4591.0;
+            total += index.scrub_frame(year, 60.0, 5.0, 100.0, 35.0);
+        }
+        let per_query_ms = clock.elapsed().as_secs_f64() * 1000.0 / queries as f64;
+        println!("5000-event scrub_frame: {per_query_ms:.4} ms/query, {total} total hits");
+        let budget = if cfg!(debug_assertions) { 5.0 } else { 0.025 };
+        assert!(per_query_ms < budget, "{per_query_ms:.4} ms exceeds {budget} ms");
     }
 }

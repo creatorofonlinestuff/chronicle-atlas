@@ -1,5 +1,6 @@
 """Shared cross-language timeline fixture (Python reference kernel)."""
 import json
+import math
 from pathlib import Path
 
 FIXTURE = json.loads(
@@ -46,6 +47,95 @@ def point_in_ring(point, ring):
     return inside
 
 
+def elapsed_years(a, b):
+    if not math.isfinite(a) or not math.isfinite(b) or a == 0 or b == 0:
+        return None
+    lo, hi = sorted((a, b))
+    return hi - lo - (1 if lo < 0 < hi else 0)
+
+
+def haversine_km(origin, target):
+    radius = 6371.0
+    lat1, lat2 = math.radians(origin[1]), math.radians(target[1])
+    dlat = math.radians(target[1] - origin[1])
+    dlon = math.radians(target[0] - origin[0])
+    h = math.sin(dlat / 2) ** 2 + math.cos(lat1) * math.cos(lat2) * math.sin(dlon / 2) ** 2
+    return 2 * radius * math.asin(min(1.0, math.sqrt(h)))
+
+
+def weighted_shortest_path(nodes, edges, start, target):
+    known = set(nodes)
+    usable = [edge for edge in edges if edge["from"] in known and edge["to"] in known]
+    if any(not math.isfinite(edge["weight"]) or edge["weight"] < 0 for edge in usable):
+        return None
+    distance = {node: math.inf for node in nodes}
+    previous = {}
+    visited = set()
+    distance[start] = 0.0
+    while len(visited) < len(nodes):
+        current = None
+        for node in nodes:
+            if node in visited or not math.isfinite(distance[node]):
+                continue
+            if current is None or distance[node] < distance[current] or (
+                distance[node] == distance[current] and node < current
+            ):
+                current = node
+        if current is None or current == target:
+            break
+        visited.add(current)
+        for edge in usable:
+            if edge["from"] != current:
+                continue
+            candidate = distance[current] + edge["weight"]
+            if candidate < distance[edge["to"]]:
+                distance[edge["to"]] = candidate
+                previous[edge["to"]] = current
+    if not math.isfinite(distance[target]):
+        return None
+    path = [target]
+    cursor = target
+    while cursor != start:
+        cursor = previous[cursor]
+        path.append(cursor)
+    path.reverse()
+    return distance[target], path
+
+
+def causal_cycle(nodes, edges, start):
+    known = set(nodes)
+    if start not in known:
+        return None
+    usable = [edge for edge in edges if edge["from"] in known and edge["to"] in known]
+    stack, on_stack, done = [], set(), set()
+
+    def visit(node):
+        stack.append(node)
+        on_stack.add(node)
+        for edge in usable:
+            if edge["from"] != node:
+                continue
+            nxt = edge["to"]
+            if nxt in on_stack:
+                cycle = stack[stack.index(nxt):] + [nxt]
+                stack.pop()
+                on_stack.discard(node)
+                return cycle
+            if nxt in done:
+                continue
+            found = visit(nxt)
+            if found:
+                stack.pop()
+                on_stack.discard(node)
+                return found
+        stack.pop()
+        on_stack.discard(node)
+        done.add(node)
+        return None
+
+    return visit(start)
+
+
 def test_shared_cross_language_fixture():
     assert events_in_range(FIXTURE["events"], *FIXTURE["range"]) == FIXTURE["expected_event_indices"]
     intervals = FIXTURE["intervals"]
@@ -57,3 +147,27 @@ def test_shared_cross_language_fixture():
     polygon = FIXTURE["point_in_polygon"]
     assert point_in_ring(polygon["point"], polygon["ring"]) is polygon["expected_inside"]
     assert point_in_ring(polygon["outside"], polygon["ring"]) is polygon["expected_outside"]
+
+
+def test_shared_kernel_extensions():
+    elapsed = FIXTURE["elapsed_years"]
+    for pair, want in zip(elapsed["pairs"], elapsed["expected"]):
+        assert elapsed_years(pair[0], pair[1]) == want, pair
+    for invalid in elapsed["invalid"]:
+        assert elapsed_years(invalid, 100) is None
+        assert elapsed_years(-100, invalid) is None
+    haversine = FIXTURE["haversine"]
+    for pair, want in zip(haversine["pairs"], haversine["expected_km"]):
+        assert abs(haversine_km(pair["from"], pair["to"]) - want) < haversine["tolerance_km"]
+        assert abs(haversine_km(pair["to"], pair["from"]) - want) < haversine["tolerance_km"]
+    causal = FIXTURE["causal_path"]
+    nodes, edges = causal["nodes"], causal["edges"]
+    result = weighted_shortest_path(nodes, edges, causal["from"], causal["to"])
+    assert result is not None
+    distance, path = result
+    assert abs(distance - causal["expected_distance"]) < 1e-12
+    assert path == causal["expected_path"]
+    unreachable = causal["unreachable"]
+    assert weighted_shortest_path(nodes, edges, unreachable["from"], unreachable["to"]) is None
+    assert causal_cycle(nodes, edges, causal["cycle_start"]) == causal["expected_cycle"]
+    assert causal_cycle(nodes, edges, causal["acyclic_start"]) is None

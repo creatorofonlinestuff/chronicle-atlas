@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import fixture from '../../tests/fixtures/timeline_kernel.json';
+import { causalCycle, elapsedYears, haversineKm, weightedShortestPath } from './timelineKernel';
 import { clusterLanes, eventsInRange, intervalsInRange } from './wasmTimeline';
 
 function pointInRing(point: [number, number], ring: [number, number][]): boolean {
@@ -35,6 +36,41 @@ describe('shared cross-language timeline fixture (TypeScript)', () => {
     expect(
       clusterLanes(fixture.lanes.positions, fixture.lanes.min_gap, fixture.lanes.lane_count),
     ).toEqual(fixture.lanes.expected);
+  });
+
+  it('counts elapsed years without a year zero', () => {
+    fixture.elapsed_years.pairs.forEach((pair, index) => {
+      expect(elapsedYears(pair[0], pair[1]), `${pair[0]}..${pair[1]}`).toBe(
+        fixture.elapsed_years.expected[index],
+      );
+    });
+    for (const invalid of fixture.elapsed_years.invalid) {
+      expect(elapsedYears(invalid, 100)).toBeNull();
+      expect(elapsedYears(-100, invalid)).toBeNull();
+    }
+  });
+
+  it('matches great-circle Haversine distances', () => {
+    fixture.haversine.pairs.forEach((pair, index) => {
+      const from = pair.from as [number, number];
+      const to = pair.to as [number, number];
+      expect(haversineKm(from, to)).toBeCloseTo(fixture.haversine.expected_km[index], 6);
+      expect(haversineKm(to, from)).toBeCloseTo(fixture.haversine.expected_km[index], 6);
+    });
+  });
+
+  it('matches weighted causal shortest paths and cycle rejection', () => {
+    const { nodes, edges, from, to } = fixture.causal_path;
+    const result = weightedShortestPath(nodes, edges, from, to);
+    expect(result?.distance).toBeCloseTo(fixture.causal_path.expected_distance, 12);
+    expect(result?.path).toEqual(fixture.causal_path.expected_path);
+    expect(
+      weightedShortestPath(nodes, edges, fixture.causal_path.unreachable.from, fixture.causal_path.unreachable.to),
+    ).toBeNull();
+    expect(causalCycle(nodes, edges, fixture.causal_path.cycle_start)).toEqual(
+      fixture.causal_path.expected_cycle,
+    );
+    expect(causalCycle(nodes, edges, fixture.causal_path.acyclic_start)).toBeNull();
   });
 
   it('matches the π and point-in-polygon numeric fixtures', () => {

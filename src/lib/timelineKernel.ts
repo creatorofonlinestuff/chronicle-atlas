@@ -1,0 +1,139 @@
+/**
+ * Cross-language timeline kernel helpers.
+ *
+ * The same contracts are implemented in rust-timeline/src/lib.rs (Rust),
+ * tests/python/test_timeline_kernel.py (Python) and
+ * go-tests/timeline_kernel_test.go (Go), pinned by
+ * tests/fixtures/timeline_kernel.json.
+ */
+
+export interface KernelEdge {
+  from: string;
+  to: string;
+  weight: number;
+}
+
+/**
+ * Elapsed years between two historical years.
+ *
+ * Historical year numbering has no year 0: 1 BCE is -1 and 1 CE is +1, so a
+ * span that crosses the era boundary loses one year (-1 to +1 is 1 year,
+ * -44 to +14 is 57). Year 0 is rejected as invalid input rather than silently
+ * treated as astronomical numbering. Returns null for invalid input.
+ */
+export function elapsedYears(a: number, b: number): number | null {
+  if (!Number.isFinite(a) || !Number.isFinite(b)) return null;
+  if (a === 0 || b === 0) return null;
+  const lo = Math.min(a, b);
+  const hi = Math.max(a, b);
+  return hi - lo - (lo < 0 && hi > 0 ? 1 : 0);
+}
+
+/** Great-circle distance in km on a sphere of radius 6371 km. */
+export function haversineKm(
+  from: readonly [number, number],
+  to: readonly [number, number],
+): number {
+  const radius = 6371;
+  const rad = (degrees: number) => (degrees * Math.PI) / 180;
+  const dLat = rad(to[1] - from[1]);
+  const dLon = rad(to[0] - from[0]);
+  const lat1 = rad(from[1]);
+  const lat2 = rad(to[1]);
+  const h =
+    Math.sin(dLat / 2) ** 2 + Math.cos(lat1) * Math.cos(lat2) * Math.sin(dLon / 2) ** 2;
+  return 2 * radius * Math.asin(Math.min(1, Math.sqrt(h)));
+}
+
+/**
+ * Dijkstra over non-negative weighted directed edges. Ties are broken by the
+ * lexicographically smallest node id so every language returns the same path.
+ * Returns null when the target is unreachable or an edge is invalid.
+ */
+export function weightedShortestPath(
+  nodes: readonly string[],
+  edges: readonly KernelEdge[],
+  from: string,
+  to: string,
+): { distance: number; path: string[] } | null {
+  if (!nodes.includes(from) || !nodes.includes(to)) return null;
+  const known = new Set(nodes);
+  const usable = edges.filter((edge) => known.has(edge.from) && known.has(edge.to));
+  if (usable.some((edge) => !Number.isFinite(edge.weight) || edge.weight < 0)) return null;
+  const distance = new Map<string, number>(nodes.map((id) => [id, Number.POSITIVE_INFINITY]));
+  distance.set(from, 0);
+  const previous = new Map<string, string>();
+  const visited = new Set<string>();
+  while (visited.size < nodes.length) {
+    let current: string | null = null;
+    for (const id of nodes) {
+      if (visited.has(id)) continue;
+      const d = distance.get(id) ?? Number.POSITIVE_INFINITY;
+      if (!Number.isFinite(d)) continue;
+      if (current === null || d < (distance.get(current) ?? Number.POSITIVE_INFINITY) || (d === distance.get(current) && id < current)) {
+        current = id;
+      }
+    }
+    if (current === null) break;
+    if (current === to) break;
+    visited.add(current);
+    for (const edge of usable) {
+      if (edge.from !== current) continue;
+      const candidate = (distance.get(current) ?? 0) + edge.weight;
+      if (candidate < (distance.get(edge.to) ?? Number.POSITIVE_INFINITY)) {
+        distance.set(edge.to, candidate);
+        previous.set(edge.to, current);
+      }
+    }
+  }
+  const total = distance.get(to) ?? Number.POSITIVE_INFINITY;
+  if (!Number.isFinite(total)) return null;
+  const path: string[] = [to];
+  let cursor = to;
+  while (cursor !== from) {
+    const step = previous.get(cursor);
+    if (step === undefined) return null;
+    path.unshift(step);
+    cursor = step;
+  }
+  return { distance: total, path };
+}
+
+/** First directed cycle reachable from `start`, as a closed path, or null. */
+export function causalCycle(
+  nodes: readonly string[],
+  edges: readonly KernelEdge[],
+  start: string,
+): string[] | null {
+  const known = new Set(nodes);
+  if (!known.has(start)) return null;
+  const usable = edges.filter((edge) => known.has(edge.from) && known.has(edge.to));
+  const stack: string[] = [];
+  const onStack = new Set<string>();
+  const done = new Set<string>();
+  const visit = (id: string): string[] | null => {
+    stack.push(id);
+    onStack.add(id);
+    for (const edge of usable) {
+      if (edge.from !== id) continue;
+      if (onStack.has(edge.to)) {
+        const cycle = [...stack.slice(stack.indexOf(edge.to)), edge.to];
+        stack.pop();
+        onStack.delete(id);
+        return cycle;
+      }
+      if (done.has(edge.to)) continue;
+      const found = visit(edge.to);
+      if (found) {
+        stack.pop();
+        onStack.delete(id);
+        return found;
+      }
+    }
+    stack.pop();
+    onStack.delete(id);
+    done.add(id);
+    return null;
+  };
+  return visit(start);
+}
