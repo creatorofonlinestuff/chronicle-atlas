@@ -68,6 +68,18 @@ type kernelFixture struct {
 		ExpectedCycle []string `json:"expected_cycle"`
 		AcyclicStart  string   `json:"acyclic_start"`
 	} `json:"causal_path"`
+	Lod struct {
+		Year       float64   `json:"year"`
+		Bbox       []float64 `json:"bbox"`
+		Years      []float64 `json:"years"`
+		Lons       []float64 `json:"lons"`
+		Lats       []float64 `json:"lats"`
+		Importance []uint8   `json:"importance"`
+		Queries    []struct {
+			Zoom     float64  `json:"zoom"`
+			Expected []uint32 `json:"expected"`
+		} `json:"queries"`
+	} `json:"lod"`
 }
 
 func eventsInRange(events []float64, start, end float64) []uint32 {
@@ -286,6 +298,54 @@ func causalCycle(nodeCount int, edges []kernelEdge, start int) []int {
 	return visit(start)
 }
 
+func lodImportance(zoom float64) uint8 {
+	if math.IsNaN(zoom) || math.IsInf(zoom, 0) {
+		return 0
+	}
+	switch {
+	case zoom < 3:
+		return 3
+	case zoom < 5:
+		return 2
+	case zoom < 7:
+		return 1
+	default:
+		return 0
+	}
+}
+
+func lodVisible(years, lons, lats []float64, importance []uint8, year float64, bbox []float64, zoom float64) []uint32 {
+	count := len(years)
+	for _, length := range []int{len(lons), len(lats), len(importance)} {
+		if length < count {
+			count = length
+		}
+	}
+	required := lodImportance(zoom)
+	loLon, hiLon := bbox[0], bbox[2]
+	if loLon > hiLon {
+		loLon, hiLon = hiLon, loLon
+	}
+	loLat, hiLat := bbox[1], bbox[3]
+	if loLat > hiLat {
+		loLat, hiLat = hiLat, loLat
+	}
+	out := []uint32{}
+	for index := 0; index < count; index++ {
+		if importance[index] < required {
+			continue
+		}
+		if years[index] != year {
+			continue
+		}
+		if lons[index] < loLon || lons[index] > hiLon || lats[index] < loLat || lats[index] > hiLat {
+			continue
+		}
+		out = append(out, uint32(index))
+	}
+	return out
+}
+
 func TestSharedCrossLanguageFixture(t *testing.T) {
 	raw, err := os.ReadFile("../tests/fixtures/timeline_kernel.json")
 	if err != nil {
@@ -388,5 +448,11 @@ func TestSharedKernelExtensions(t *testing.T) {
 	}
 	if cycle := causalCycle(len(causal.Nodes), edges, index(causal.AcyclicStart)); cycle != nil {
 		t.Fatalf("expected no cycle from %q, got %v", causal.AcyclicStart, cycle)
+	}
+	for _, query := range fixture.Lod.Queries {
+		got := lodVisible(fixture.Lod.Years, fixture.Lod.Lons, fixture.Lod.Lats, fixture.Lod.Importance, fixture.Lod.Year, fixture.Lod.Bbox, query.Zoom)
+		if !slices.Equal(got, query.Expected) {
+			t.Fatalf("lod zoom %v: got %v want %v", query.Zoom, got, query.Expected)
+		}
 	}
 }

@@ -63,9 +63,12 @@ function fakeZeroCopy(): ZeroCopyWasmTimeline {
   let ends = new Float64Array(0);
   let lons = new Float64Array(0);
   let lats = new Float64Array(0);
+  let importance = new Uint8Array(0);
+  let clusterCounts = new Uint32Array(0);
   let out = new Uint32Array(0);
   let lanes = new Uint32Array(0);
   let count = 0;
+  let clustered = 0;
   const query = (
     start: number,
     end: number,
@@ -77,6 +80,7 @@ function fakeZeroCopy(): ZeroCopyWasmTimeline {
   ) => {
     const [lo, hi] = start <= end ? [start, end] : [end, start];
     count = 0;
+    clustered = 0;
     for (let i = 0; i < starts.length; i += 1) {
       const a = Math.min(starts[i], ends[i]);
       const b = Math.max(starts[i], ends[i]);
@@ -94,6 +98,8 @@ function fakeZeroCopy(): ZeroCopyWasmTimeline {
       ends = new Float64Array(size);
       lons = new Float64Array(size);
       lats = new Float64Array(size);
+      importance = new Uint8Array(size);
+      clusterCounts = new Uint32Array(72);
       out = new Uint32Array(size);
       lanes = new Uint32Array(size);
     },
@@ -101,13 +107,34 @@ function fakeZeroCopy(): ZeroCopyWasmTimeline {
     ends_view: () => ends,
     lons_view: () => lons,
     lats_view: () => lats,
+    importance_view: () => importance,
     build_index() {},
     query_index: query,
-    scrub_frame(year, minLon, minLat, maxLon, maxLat) {
-      return query(year, year, minLon, minLat, maxLon, maxLat, 3);
+    scrub_frame(year, minLon, minLat, maxLon, maxLat, zoom) {
+      const required = zoom < 3 ? 3 : zoom < 5 ? 2 : zoom < 7 ? 1 : 0;
+      count = 0;
+      clustered = 0;
+      clusterCounts.fill(0);
+      for (let i = 0; i < starts.length; i += 1) {
+        const a = Math.min(starts[i], ends[i]);
+        const b = Math.max(starts[i], ends[i]);
+        if (year < a || year > b) continue;
+        if (lons[i] < minLon || lons[i] > maxLon || lats[i] < minLat || lats[i] > maxLat) continue;
+        if (importance[i] < required) {
+          clustered += 1;
+          clusterCounts[0] += 1;
+          continue;
+        }
+        out[count] = i;
+        lanes[count] = count % 3;
+        count += 1;
+      }
+      return count;
     },
     indices_view: () => out.subarray(0, count),
     lanes_view: () => lanes.subarray(0, count),
+    cluster_counts_view: () => clusterCounts,
+    clustered_count: () => clustered,
   };
 }
 
@@ -140,9 +167,13 @@ describe('zero-copy Wasm index', () => {
 
   it('fuses year, viewport and lanes through scrub_frame', () => {
     const timeline = createZeroCopyTimeline(fakeZeroCopy(), events);
-    const result = timeline?.scrub(1250, [-180, -90, 180, 90]);
+    const result = timeline?.scrub(1250, [-180, -90, 180, 90], 8);
     expect(result?.count).toBe(1);
     expect([...(result?.indices ?? [])]).toEqual([2]);
+    // Zoom 2 only renders importance 3; the default importance is 2.
+    const decluttered = timeline?.scrub(1250, [-180, -90, 180, 90], 2);
+    expect(decluttered?.count).toBe(0);
+    expect(decluttered?.clustered).toBe(1);
     // Without the fused export the adapter falls back to query(year, year).
     const withoutScrub = fakeZeroCopy();
     delete withoutScrub.scrub_frame;

@@ -6,9 +6,9 @@
  *   npm run preview                     (in another terminal, after npm run build)
  *   npm run audit:perf
  *
- * Runs 3 consecutive passes at ?stress=2000 and ?stress=5000 under headless
- * SwiftShader (1x CPU, no throttling, matching the recorded baseline
- * environment). Every pass must meet the frame and heap budgets:
+ * Runs 3 consecutive passes at ?stress=2000, ?stress=5000 and ?stress=10000
+ * under headless SwiftShader (1x CPU, no throttling, matching the recorded
+ * baseline environment). Every pass must meet the frame and heap budgets:
  *   median < 18 ms, p95 < 33 ms, worst <= 50 ms (0 frames > 50 ms),
  *   forced-GC heap growth < 1.0 MB.
  * Frame tails are sensitive to host preemption: on a busy desktop run this
@@ -23,7 +23,7 @@ import path from 'node:path';
 const BASE_URL = process.env.AUDIT_URL_BASE || 'http://127.0.0.1:4173/';
 const ROOT = path.resolve(import.meta.dirname, '..');
 const PASSES = 3;
-const STRESS_MODES = [2000, 5000];
+const STRESS_MODES = [2000, 5000, 10000];
 const THRESHOLD = {
   medianFrameMs: 18,
   p95FrameMs: 33,

@@ -29,6 +29,15 @@ export function build_index() {
 }
 
 /**
+ * Per-grid-cell count of events decluttered by the current LOD pass.
+ * @returns {Uint32Array}
+ */
+export function cluster_counts_view() {
+    const ret = wasm.cluster_counts_view();
+    return ret;
+}
+
+/**
  * @param {Float64Array | number[]} positions
  * @param {number} min_gap
  * @param {number} lane_count
@@ -43,6 +52,14 @@ export function cluster_lanes_wasm(positions, min_gap, lane_count) {
     var v4 = getArrayU32FromWasm0(ret[0], ret[1]).slice();
     wasm.__wbindgen_free(ret[0], ret[1] * 4, 4);
     return v4;
+}
+
+/**
+ * @returns {number}
+ */
+export function clustered_count() {
+    const ret = wasm.clustered_count();
+    return ret >>> 0;
 }
 
 /**
@@ -102,6 +119,33 @@ export function hash_distance_wasm(a, b) {
 }
 
 /**
+ * Importance level (0-3) per event, used by the zoom-adaptive LOD.
+ * @returns {Uint8Array}
+ */
+export function importance_view() {
+    const ret = wasm.importance_view();
+    return ret;
+}
+
+/**
+ * @returns {number}
+ */
+export function indices_len() {
+    const ret = wasm.indices_len();
+    return ret >>> 0;
+}
+
+/**
+ * Pointer + length of the visible index slice in linear memory. A caller
+ * that only needs to read results can avoid constructing a typed array.
+ * @returns {number}
+ */
+export function indices_ptr() {
+    const ret = wasm.indices_ptr();
+    return ret >>> 0;
+}
+
+/**
  * @returns {Uint32Array}
  */
 export function indices_view() {
@@ -135,6 +179,22 @@ export function intervals_in_range_wasm(starts, ends, year) {
 }
 
 /**
+ * @returns {number}
+ */
+export function lanes_len() {
+    const ret = wasm.lanes_len();
+    return ret >>> 0;
+}
+
+/**
+ * @returns {number}
+ */
+export function lanes_ptr() {
+    const ret = wasm.lanes_ptr();
+    return ret >>> 0;
+}
+
+/**
  * @returns {Uint32Array}
  */
 export function lanes_view() {
@@ -148,6 +208,16 @@ export function lanes_view() {
 export function lats_view() {
     const ret = wasm.lats_view();
     return ret;
+}
+
+/**
+ * Packed dataset handoff. Equivalent to `prepare_events`: the caller fills
+ * the zero-copy views over linear memory (the Wasm form of a ptr+len
+ * slice) and then calls `build_index`.
+ * @param {number} count
+ */
+export function load_events_packed(count) {
+    wasm.load_events_packed(count);
 }
 
 /**
@@ -183,16 +253,17 @@ export function query_index(start, end, min_lon, min_lat, max_lon, max_lat, lane
 
 /**
  * Single fused pass for frame-pacing stress: filter by year, cull by
- * viewport, pack lanes.
+ * viewport, declutter by zoom, pack lanes.
  * @param {number} year
  * @param {number} min_lon
  * @param {number} min_lat
  * @param {number} max_lon
  * @param {number} max_lat
+ * @param {number} zoom
  * @returns {number}
  */
-export function scrub_frame(year, min_lon, min_lat, max_lon, max_lat) {
-    const ret = wasm.scrub_frame(year, min_lon, min_lat, max_lon, max_lat);
+export function scrub_frame(year, min_lon, min_lat, max_lon, max_lat, zoom) {
+    const ret = wasm.scrub_frame(year, min_lon, min_lat, max_lon, max_lat, zoom);
     return ret >>> 0;
 }
 
@@ -240,6 +311,11 @@ function __wbg_get_imports() {
             const ret = getArrayU32FromWasm0(arg0, arg1);
             return ret;
         },
+        __wbindgen_generic_0000000000000003: function(arg0, arg1) {
+            // Cast intrinsic for `Ref(Slice(U8)) -> NamedExternref("Uint8Array")`.
+            const ret = getArrayU8FromWasm0(arg0, arg1);
+            return ret;
+        },
         __wbindgen_init_externref_table: function() {
             const table = wasm.__wbindgen_externrefs;
             table.set(0, undefined);
@@ -263,6 +339,11 @@ function getArrayF64FromWasm0(ptr, len) {
 function getArrayU32FromWasm0(ptr, len) {
     ptr = ptr >>> 0;
     return getUint32ArrayMemory0().subarray(ptr / 4, ptr / 4 + len);
+}
+
+function getArrayU8FromWasm0(ptr, len) {
+    ptr = ptr >>> 0;
+    return getUint8ArrayMemory0().subarray(ptr / 1, ptr / 1 + len);
 }
 
 let cachedFloat64ArrayMemory0 = null;

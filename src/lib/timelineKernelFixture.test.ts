@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import fixture from '../../tests/fixtures/timeline_kernel.json';
-import { causalCycle, elapsedYears, haversineKm, weightedShortestPath } from './timelineKernel';
+import { causalCycle, elapsedYears, haversineKm, lodVisible, weightedShortestPath } from './timelineKernel';
 import { clusterLanes, eventsInRange, intervalsInRange } from './wasmTimeline';
 
 function pointInRing(point: [number, number], ring: [number, number][]): boolean {
@@ -71,6 +71,15 @@ describe('shared cross-language timeline fixture (TypeScript)', () => {
       fixture.causal_path.expected_cycle,
     );
     expect(causalCycle(nodes, edges, fixture.causal_path.acyclic_start)).toBeNull();
+  });
+
+  it('applies the zoom-adaptive LOD rule', () => {
+    const lod = fixture.lod;
+    const events = { years: lod.years, lons: lod.lons, lats: lod.lats, importance: lod.importance };
+    const bbox = lod.bbox as [number, number, number, number];
+    for (const query of lod.queries) {
+      expect(lodVisible(events, lod.year, bbox, query.zoom), `zoom ${query.zoom}`).toEqual(query.expected);
+    }
   });
 
   it('matches the π and point-in-polygon numeric fixtures', () => {

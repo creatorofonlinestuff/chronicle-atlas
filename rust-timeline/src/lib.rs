@@ -351,6 +351,7 @@ pub fn voronoi_areas(sites: &[Site], bbox: (f64, f64, f64, f64), resolution: usi
 
 const GRID_COLS: usize = 12;
 const GRID_ROWS: usize = 6;
+const GRID_CELLS: usize = GRID_COLS * GRID_ROWS;
 
 fn grid_cell(lon: f64, lat: f64) -> usize {
     let col = (((lon + 180.0) / 360.0) * GRID_COLS as f64)
@@ -381,6 +382,67 @@ fn grid_cell_range(bbox: (f64, f64, f64, f64)) -> (usize, usize, usize, usize) {
     (lon(min_lon), lat(min_lat), lon(max_lon), lat(max_lat))
 }
 
+/// Normalise a bbox into (min_lon, min_lat, max_lon, max_lat), falling back to
+/// the whole world for non-finite input.
+fn normalised_bbox(bbox: (f64, f64, f64, f64)) -> (f64, f64, f64, f64) {
+    let (min_lon, min_lat, max_lon, max_lat) = bbox;
+    if [min_lon, min_lat, max_lon, max_lat].iter().all(|value| value.is_finite()) {
+        (
+            min_lon.min(max_lon),
+            min_lat.min(max_lat),
+            min_lon.max(max_lon),
+            min_lat.max(max_lat),
+        )
+    } else {
+        (-180.0, -90.0, 180.0, 90.0)
+    }
+}
+
+/// Zoom-adaptive level of detail: the minimum importance rendered at a zoom.
+/// Mirrored by `lodImportance` in TypeScript and by the Python/Go fixtures.
+pub fn lod_importance(zoom: f64) -> u8 {
+    if !zoom.is_finite() {
+        return 0;
+    }
+    if zoom < 3.0 {
+        3
+    } else if zoom < 5.0 {
+        2
+    } else if zoom < 7.0 {
+        1
+    } else {
+        0
+    }
+}
+
+/// Shared LOD filter for the cross-language fixture: events at exactly `year`
+/// inside the bbox whose importance passes the zoom threshold.
+#[allow(clippy::too_many_arguments)]
+pub fn lod_visible(
+    years: &[f64],
+    lons: &[f64],
+    lats: &[f64],
+    importance: &[u8],
+    year: f64,
+    bbox: (f64, f64, f64, f64),
+    zoom: f64,
+) -> Vec<u32> {
+    let count = years.len().min(lons.len()).min(lats.len()).min(importance.len());
+    let required = lod_importance(zoom);
+    let (min_lon, min_lat, max_lon, max_lat) = normalised_bbox(bbox);
+    (0..count)
+        .filter(|index| {
+            importance[*index] >= required
+                && years[*index] == year
+                && lons[*index] >= min_lon
+                && lons[*index] <= max_lon
+                && lats[*index] >= min_lat
+                && lats[*index] <= max_lat
+        })
+        .map(|index| index as u32)
+        .collect()
+}
+
 #[allow(clippy::too_many_arguments)]
 fn collect_interval_node(
     tree: &[f64],
@@ -389,7 +451,10 @@ fn collect_interval_node(
     ends: &[f64],
     lons: &[f64],
     lats: &[f64],
+    importance: &[u8],
     bitset: &[u64],
+    required_importance: u8,
+    cluster_counts: &mut [u32],
     node: usize,
     left: usize,
     right: usize,
@@ -414,6 +479,12 @@ fn collect_interval_node(
         if lons[index] < bbox.0 || lons[index] > bbox.2 || lats[index] < bbox.1 || lats[index] > bbox.3 {
             return;
         }
+        if importance[index] < required_importance {
+            // Decluttered at this zoom: keep a per-cell count for the label
+            // cluster instead of emitting an overlapping symbol.
+            cluster_counts[grid_cell(lons[index], lats[index])] += 1;
+            return;
+        }
         if *count < out.len() {
             out[*count] = index as u32;
             *count += 1;
@@ -421,11 +492,11 @@ fn collect_interval_node(
         return;
     }
     let mid = (left + right) / 2;
-    collect_interval_node(tree, order, starts, ends, lons, lats, bitset, node * 2, left, mid, limit, lo, bbox, out, count);
-    collect_interval_node(tree, order, starts, ends, lons, lats, bitset, node * 2 + 1, mid, right, limit, lo, bbox, out, count);
+    collect_interval_node(tree, order, starts, ends, lons, lats, importance, bitset, required_importance, cluster_counts, node * 2, left, mid, limit, lo, bbox, out, count);
+    collect_interval_node(tree, order, starts, ends, lons, lats, importance, bitset, required_importance, cluster_counts, node * 2 + 1, mid, right, limit, lo, bbox, out, count);
 }
 
-/// Preallocated interval segment tree + uniform spatial grid. `query` performs
+/// Preallocated interval segment tree + packed spatial grid. `query` performs
 /// no heap allocation: every output buffer is sized by `prepare`.
 #[derive(Default)]
 pub struct TimelineIndex {
@@ -433,15 +504,20 @@ pub struct TimelineIndex {
     ends: Vec<f64>,
     lons: Vec<f64>,
     lats: Vec<f64>,
+    importance: Vec<u8>,
     order: Vec<u32>,
     tree: Vec<f64>,
     tree_size: usize,
-    grid: Vec<Vec<u32>>,
+    /// CSR spatial grid: cell c owns grid_items[grid_offsets[c]..grid_offsets[c + 1]].
+    grid_offsets: Vec<u32>,
+    grid_items: Vec<u32>,
     bitset: Vec<u64>,
     out_indices: Vec<u32>,
     out_lanes: Vec<u32>,
+    cluster_counts: Vec<u32>,
     lane_ends: Vec<f64>,
     last_count: usize,
+    last_clustered: usize,
 }
 
 impl TimelineIndex {
@@ -451,14 +527,18 @@ impl TimelineIndex {
             self.ends.resize(count, 0.0);
             self.lons.resize(count, 0.0);
             self.lats.resize(count, 0.0);
+            self.importance.resize(count, 0);
             self.out_indices.resize(count, 0);
             self.out_lanes.resize(count, 0);
             self.bitset.resize(count.div_ceil(64).max(1), 0);
         }
+        self.grid_offsets.resize(GRID_CELLS + 1, 0);
+        self.cluster_counts.resize(GRID_CELLS, 0);
         if self.lane_ends.capacity() < 8 {
             self.lane_ends.reserve(8 - self.lane_ends.capacity());
         }
         self.last_count = 0;
+        self.last_clustered = 0;
     }
 
     pub fn starts_mut(&mut self) -> &mut [f64] {
@@ -473,14 +553,23 @@ impl TimelineIndex {
     pub fn lats_mut(&mut self) -> &mut [f64] {
         &mut self.lats
     }
+    pub fn importance_mut(&mut self) -> &mut [u8] {
+        &mut self.importance
+    }
     pub fn out_indices(&self) -> &[u32] {
         &self.out_indices[..self.last_count]
     }
     pub fn out_lanes(&self) -> &[u32] {
         &self.out_lanes[..self.last_count]
     }
+    pub fn cluster_counts(&self) -> &[u32] {
+        &self.cluster_counts
+    }
     pub fn last_count(&self) -> usize {
         self.last_count
+    }
+    pub fn last_clustered(&self) -> usize {
+        self.last_clustered
     }
 
     pub fn build(&mut self) {
@@ -506,12 +595,25 @@ impl TimelineIndex {
         for node in (1..self.tree_size).rev() {
             self.tree[node] = self.tree[node * 2].max(self.tree[node * 2 + 1]);
         }
-        self.grid = vec![Vec::new(); GRID_COLS * GRID_ROWS];
+        self.grid_offsets.resize(GRID_CELLS + 1, 0);
+        for offset in self.grid_offsets.iter_mut() {
+            *offset = 0;
+        }
+        for index in 0..count {
+            self.grid_offsets[grid_cell(self.lons[index], self.lats[index]) + 1] += 1;
+        }
+        for cell in 0..GRID_CELLS {
+            self.grid_offsets[cell + 1] += self.grid_offsets[cell];
+        }
+        self.grid_items = vec![0u32; count];
+        let mut cursor: Vec<u32> = self.grid_offsets[..GRID_CELLS].to_vec();
         for index in 0..count {
             let cell = grid_cell(self.lons[index], self.lats[index]);
-            self.grid[cell].push(index as u32);
+            self.grid_items[cursor[cell] as usize] = index as u32;
+            cursor[cell] += 1;
         }
         self.last_count = 0;
+        self.last_clustered = 0;
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -525,34 +627,47 @@ impl TimelineIndex {
         max_lat: f64,
         lane_count: usize,
     ) -> usize {
+        self.query_lod(start, end, min_lon, min_lat, max_lon, max_lat, lane_count, f64::INFINITY)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn query_lod(
+        &mut self,
+        start: f64,
+        end: f64,
+        min_lon: f64,
+        min_lat: f64,
+        max_lon: f64,
+        max_lat: f64,
+        lane_count: usize,
+        zoom: f64,
+    ) -> usize {
+        self.last_count = 0;
+        self.last_clustered = 0;
+        self.cluster_counts.fill(0);
         if self.order.is_empty() {
-            self.last_count = 0;
             return 0;
         }
         let (lo, hi) = if start <= end { (start, end) } else { (end, start) };
         if !lo.is_finite() || !hi.is_finite() {
-            self.last_count = 0;
             return 0;
         }
-        let bbox = if [min_lon, min_lat, max_lon, max_lat].iter().all(|value| value.is_finite()) {
-            if min_lon <= max_lon && min_lat <= max_lat {
-                (min_lon, min_lat, max_lon, max_lat)
-            } else {
-                (min_lon.min(max_lon), min_lat.min(max_lat), min_lon.max(max_lon), min_lat.max(max_lat))
-            }
-        } else {
-            (-180.0, -90.0, 180.0, 90.0)
-        };
+        let bbox = normalised_bbox((min_lon, min_lat, max_lon, max_lat));
         if bbox.2 < -180.0 || bbox.0 > 180.0 || bbox.3 < -90.0 || bbox.1 > 90.0 {
-            self.last_count = 0;
             return 0;
         }
         self.bitset.fill(0);
         let (col0, row0, col1, row1) = grid_cell_range(bbox);
+        let bitset = &mut self.bitset;
+        let grid_offsets = &self.grid_offsets;
+        let grid_items = &self.grid_items;
         for row in row0..=row1 {
             for col in col0..=col1 {
-                for index in &self.grid[row * GRID_COLS + col] {
-                    self.bitset[*index as usize / 64] |= 1u64 << (*index as usize % 64);
+                let cell = row * GRID_COLS + col;
+                let from = grid_offsets[cell] as usize;
+                let to = grid_offsets[cell + 1] as usize;
+                for index in &grid_items[from..to] {
+                    bitset[*index as usize / 64] |= 1u64 << (*index as usize % 64);
                 }
             }
         }
@@ -575,7 +690,10 @@ impl TimelineIndex {
             &self.ends,
             &self.lons,
             &self.lats,
+            &self.importance,
             &self.bitset,
+            lod_importance(zoom),
+            &mut self.cluster_counts,
             1,
             0,
             self.tree_size,
@@ -588,11 +706,12 @@ impl TimelineIndex {
         let lanes = lane_count.max(1);
         self.lane_ends.clear();
         self.lane_ends.resize(lanes, f64::NEG_INFINITY);
+        let starts = &self.starts;
         let indices = &self.out_indices[..count];
         let out_lanes = &mut self.out_lanes[..count];
         let lane_ends = &mut self.lane_ends;
         for (position, index) in indices.iter().enumerate() {
-            let year = self.starts[*index as usize];
+            let year = starts[*index as usize];
             let lane = lane_ends
                 .iter()
                 .position(|last| year - *last >= 1.0)
@@ -608,21 +727,31 @@ impl TimelineIndex {
             out_lanes[position] = lane as u32;
         }
         self.last_count = count;
+        self.last_clustered = self.cluster_counts.iter().map(|value| *value as usize).sum();
         count
     }
 
-    /// Fused scrub pass: temporal segment-tree filter + spatial grid culling +
-    /// lane packing in one call. This is the single Wasm entry point used by
-    /// the frame-pacing stress path.
-    pub fn scrub_frame(&mut self, year: f64, min_lon: f64, min_lat: f64, max_lon: f64, max_lat: f64) -> usize {
-        self.query(year, year, min_lon, min_lat, max_lon, max_lat, 3)
+    /// Fused scrub pass: temporal segment-tree filter + packed spatial grid
+    /// culling + zoom-adaptive LOD + lane packing in one allocation-free call.
+    /// This is the single Wasm entry point used by the frame-pacing path.
+    #[allow(clippy::too_many_arguments)]
+    pub fn scrub_frame(
+        &mut self,
+        year: f64,
+        min_lon: f64,
+        min_lat: f64,
+        max_lon: f64,
+        max_lat: f64,
+        zoom: f64,
+    ) -> usize {
+        self.query_lod(year, year, min_lon, min_lat, max_lon, max_lat, 3, zoom)
     }
 }
 
 #[cfg(feature = "wasm")]
 mod wasm_api {
     use super::{TimelineIndex, GRID_COLS, GRID_ROWS};
-    use js_sys::{Float64Array, Uint32Array};
+    use js_sys::{Float64Array, Uint32Array, Uint8Array};
     use std::cell::RefCell;
     use wasm_bindgen::prelude::*;
 
@@ -633,6 +762,14 @@ mod wasm_api {
     /// Resize the internal input/output buffers once, before handing out views.
     #[wasm_bindgen]
     pub fn prepare_events(count: usize) {
+        INDEX.with(|cell| cell.borrow_mut().prepare(count));
+    }
+
+    /// Packed dataset handoff. Equivalent to `prepare_events`: the caller fills
+    /// the zero-copy views over linear memory (the Wasm form of a ptr+len
+    /// slice) and then calls `build_index`.
+    #[wasm_bindgen]
+    pub fn load_events_packed(count: usize) {
         INDEX.with(|cell| cell.borrow_mut().prepare(count));
     }
 
@@ -670,6 +807,15 @@ mod wasm_api {
         })
     }
 
+    /// Importance level (0-3) per event, used by the zoom-adaptive LOD.
+    #[wasm_bindgen]
+    pub fn importance_view() -> Uint8Array {
+        INDEX.with(|cell| {
+            let mut index = cell.borrow_mut();
+            unsafe { Uint8Array::view(index.importance_mut()) }
+        })
+    }
+
     /// Build the interval segment tree and spatial grid after the views are filled.
     #[wasm_bindgen]
     pub fn build_index() {
@@ -693,12 +839,19 @@ mod wasm_api {
     }
 
     /// Single fused pass for frame-pacing stress: filter by year, cull by
-    /// viewport, pack lanes.
+    /// viewport, declutter by zoom, pack lanes.
     #[wasm_bindgen]
-    pub fn scrub_frame(year: f64, min_lon: f64, min_lat: f64, max_lon: f64, max_lat: f64) -> u32 {
+    pub fn scrub_frame(
+        year: f64,
+        min_lon: f64,
+        min_lat: f64,
+        max_lon: f64,
+        max_lat: f64,
+        zoom: f64,
+    ) -> u32 {
         INDEX.with(|cell| {
             cell.borrow_mut()
-                .scrub_frame(year, min_lon, min_lat, max_lon, max_lat) as u32
+                .scrub_frame(year, min_lon, min_lat, max_lon, max_lat, zoom) as u32
         })
     }
 
@@ -716,6 +869,42 @@ mod wasm_api {
             let index = cell.borrow();
             unsafe { Uint32Array::view(index.out_lanes()) }
         })
+    }
+
+    /// Pointer + length of the visible index slice in linear memory. A caller
+    /// that only needs to read results can avoid constructing a typed array.
+    #[wasm_bindgen]
+    pub fn indices_ptr() -> u32 {
+        INDEX.with(|cell| cell.borrow().out_indices().as_ptr() as u32)
+    }
+
+    #[wasm_bindgen]
+    pub fn indices_len() -> u32 {
+        INDEX.with(|cell| cell.borrow().last_count() as u32)
+    }
+
+    #[wasm_bindgen]
+    pub fn lanes_ptr() -> u32 {
+        INDEX.with(|cell| cell.borrow().out_lanes().as_ptr() as u32)
+    }
+
+    #[wasm_bindgen]
+    pub fn lanes_len() -> u32 {
+        INDEX.with(|cell| cell.borrow().last_count() as u32)
+    }
+
+    /// Per-grid-cell count of events decluttered by the current LOD pass.
+    #[wasm_bindgen]
+    pub fn cluster_counts_view() -> Uint32Array {
+        INDEX.with(|cell| {
+            let index = cell.borrow();
+            unsafe { Uint32Array::view(index.cluster_counts()) }
+        })
+    }
+
+    #[wasm_bindgen]
+    pub fn clustered_count() -> u32 {
+        INDEX.with(|cell| cell.borrow().last_clustered() as u32)
     }
 
     #[wasm_bindgen]
@@ -1003,7 +1192,9 @@ mod tests {
             index.out_lanes.capacity(),
             index.bitset.capacity(),
             index.lane_ends.capacity(),
-            index.grid.capacity(),
+            index.grid_offsets.capacity(),
+            index.grid_items.capacity(),
+            index.cluster_counts.capacity(),
             index.tree.capacity(),
         );
         for step in 0..200 {
@@ -1022,7 +1213,9 @@ mod tests {
             index.out_lanes.capacity(),
             index.bitset.capacity(),
             index.lane_ends.capacity(),
-            index.grid.capacity(),
+            index.grid_offsets.capacity(),
+            index.grid_items.capacity(),
+            index.cluster_counts.capacity(),
             index.tree.capacity(),
         );
         assert_eq!(capacities, after, "query must not grow any internal buffer");
@@ -1152,20 +1345,36 @@ mod tests {
             .collect();
         assert_eq!(cycle, expected_cycle);
         assert!(causal_cycle(nodes.len(), &edges, index(causal["acyclic_start"].as_str().unwrap())).is_none());
+
+        let lod = &value["lod"];
+        let numbers = |key: &str| -> Vec<f64> { lod[key].as_array().unwrap().iter().map(|v| v.as_f64().unwrap()).collect() };
+        let years = numbers("years");
+        let lons = numbers("lons");
+        let lats = numbers("lats");
+        let importance: Vec<u8> = lod["importance"].as_array().unwrap().iter().map(|v| v.as_u64().unwrap() as u8).collect();
+        let bbox_values = numbers("bbox");
+        let bbox = (bbox_values[0], bbox_values[1], bbox_values[2], bbox_values[3]);
+        let year = lod["year"].as_f64().unwrap();
+        for query in lod["queries"].as_array().unwrap() {
+            let zoom = query["zoom"].as_f64().unwrap();
+            let expected: Vec<u32> = query["expected"].as_array().unwrap().iter().map(|v| v.as_u64().unwrap() as u32).collect();
+            assert_eq!(lod_visible(&years, &lons, &lats, &importance, year, bbox, zoom), expected, "zoom {zoom}");
+        }
     }
 
     #[test]
-    fn scrub_frame_5000_event_budget() {
+    fn scrub_frame_10000_event_budget() {
         use std::time::Instant;
         let mut seed = 1234u64;
         let mut index = TimelineIndex::default();
-        index.prepare(5000);
-        for i in 0..5000 {
+        index.prepare(10_000);
+        for i in 0..10_000 {
             let anchor = lcg(&mut seed) * 4500.0 - 2500.0;
             index.starts[i] = anchor;
             index.ends[i] = anchor + lcg(&mut seed) * 500.0;
             index.lons[i] = lcg(&mut seed) * 340.0 - 170.0;
             index.lats[i] = lcg(&mut seed) * 160.0 - 80.0;
+            index.importance[i] = (i % 4) as u8;
         }
         index.build();
         let queries = 2000;
@@ -1173,11 +1382,37 @@ mod tests {
         let mut total = 0usize;
         for step in 0..queries {
             let year = -2600.0 + (step as f64 / queries as f64) * 4591.0;
-            total += index.scrub_frame(year, 60.0, 5.0, 100.0, 35.0);
+            total += index.scrub_frame(year, 60.0, 5.0, 100.0, 35.0, 2.5);
         }
         let per_query_ms = clock.elapsed().as_secs_f64() * 1000.0 / queries as f64;
-        println!("5000-event scrub_frame: {per_query_ms:.4} ms/query, {total} total hits");
+        println!("10000-event scrub_frame: {per_query_ms:.4} ms/query, {total} total hits");
         let budget = if cfg!(debug_assertions) { 5.0 } else { 0.025 };
         assert!(per_query_ms < budget, "{per_query_ms:.4} ms exceeds {budget} ms");
+    }
+
+    #[test]
+    fn scrub_frame_lod_declutters_by_zoom() {
+        let mut index = TimelineIndex::default();
+        index.prepare(100);
+        for i in 0..100 {
+            index.starts[i] = 1000.0;
+            index.ends[i] = 1000.0;
+            index.lons[i] = -10.0 + (i as f64 % 10.0);
+            index.lats[i] = -5.0 + (i as f64 / 10.0);
+            index.importance[i] = (i % 4) as u8;
+        }
+        index.build();
+        let low = index.scrub_frame(1000.0, -20.0, -20.0, 20.0, 20.0, 2.0);
+        assert_eq!(low, 25, "only importance-3 events survive at zoom 2");
+        assert!(index.out_indices().iter().all(|i| index.importance[*i as usize] == 3));
+        assert_eq!(index.last_clustered(), 75);
+        let high = index.scrub_frame(1000.0, -20.0, -20.0, 20.0, 20.0, 8.0);
+        assert_eq!(high, 100, "every event survives at zoom 8");
+        assert_eq!(index.last_clustered(), 0);
+        assert_eq!(lod_importance(2.0), 3);
+        assert_eq!(lod_importance(4.0), 2);
+        assert_eq!(lod_importance(6.0), 1);
+        assert_eq!(lod_importance(8.0), 0);
+        assert_eq!(lod_importance(f64::NAN), 0);
     }
 }

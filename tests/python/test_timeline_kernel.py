@@ -149,6 +149,43 @@ def test_shared_cross_language_fixture():
     assert point_in_ring(polygon["outside"], polygon["ring"]) is polygon["expected_outside"]
 
 
+def lod_importance(zoom):
+    if not math.isfinite(zoom):
+        return 0
+    if zoom < 3:
+        return 3
+    if zoom < 5:
+        return 2
+    if zoom < 7:
+        return 1
+    return 0
+
+
+def lod_visible(years, lons, lats, importance, year, bbox, zoom):
+    count = min(len(years), len(lons), len(lats), len(importance))
+    required = lod_importance(zoom)
+    lo_lon, hi_lon = sorted((bbox[0], bbox[2]))
+    lo_lat, hi_lat = sorted((bbox[1], bbox[3]))
+    out = []
+    for index in range(count):
+        if importance[index] < required:
+            continue
+        if years[index] != year:
+            continue
+        if not lo_lon <= lons[index] <= hi_lon or not lo_lat <= lats[index] <= hi_lat:
+            continue
+        out.append(index)
+    return out
+
+
+def test_shared_lod_fixture():
+    lod = FIXTURE["lod"]
+    for query in lod["queries"]:
+        assert lod_visible(
+            lod["years"], lod["lons"], lod["lats"], lod["importance"], lod["year"], lod["bbox"], query["zoom"]
+        ) == query["expected"], query["zoom"]
+
+
 def test_shared_kernel_extensions():
     elapsed = FIXTURE["elapsed_years"]
     for pair, want in zip(elapsed["pairs"], elapsed["expected"]):

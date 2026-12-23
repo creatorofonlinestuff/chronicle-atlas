@@ -24,10 +24,13 @@ export type TimelineEngine = 'wasm' | 'ts';
  */
 export interface ZeroCopyWasmTimeline extends WasmTimelineModule {
   prepare_events?: (count: number) => void;
+  /** Packed handoff alias: views over linear memory are the ptr+len slice. */
+  load_events_packed?: (count: number) => void;
   starts_view?: () => Float64Array;
   ends_view?: () => Float64Array;
   lons_view?: () => Float64Array;
   lats_view?: () => Float64Array;
+  importance_view?: () => Uint8Array;
   build_index?: () => void;
   query_index?: (
     start: number,
@@ -38,10 +41,23 @@ export interface ZeroCopyWasmTimeline extends WasmTimelineModule {
     maxLat: number,
     laneCount: number,
   ) => number;
-  /** Fused temporal + spatial + lane pass over the prepared index. */
-  scrub_frame?: (year: number, minLon: number, minLat: number, maxLon: number, maxLat: number) => number;
+  /** Fused temporal + spatial + LOD + lane pass over the prepared index. */
+  scrub_frame?: (
+    year: number,
+    minLon: number,
+    minLat: number,
+    maxLon: number,
+    maxLat: number,
+    zoom: number,
+  ) => number;
   indices_view?: () => Uint32Array;
   lanes_view?: () => Uint32Array;
+  cluster_counts_view?: () => Uint32Array;
+  clustered_count?: () => number;
+  indices_ptr?: () => number;
+  indices_len?: () => number;
+  lanes_ptr?: () => number;
+  lanes_len?: () => number;
 }
 
 export interface DatedPoint {
@@ -49,10 +65,14 @@ export interface DatedPoint {
   end: number;
   lon: number;
   lat: number;
+  /** LOD importance 0-3; defaults to 2 (survives down to zoom 5). */
+  importance?: number;
 }
 
 export interface ZeroCopyQuery {
   count: number;
+  /** Events dropped by the zoom-adaptive LOD, kept as per-cell cluster counts. */
+  clustered: number;
   /** Valid until the next query. */
   indices: Uint32Array;
   /** Valid until the next query. */
@@ -63,13 +83,25 @@ export interface ZeroCopyTimeline {
   size: number;
   query: (start: number, end: number, bbox?: [number, number, number, number], laneCount?: number) => ZeroCopyQuery;
   /** One fused pass for frame-pacing scrubs; falls back to query(year, year). */
-  scrub: (year: number, bbox?: [number, number, number, number]) => ZeroCopyQuery;
+  scrub: (year: number, bbox?: [number, number, number, number], zoom?: number) => ZeroCopyQuery;
+}
+
+/**
+ * Zoom-adaptive LOD threshold, mirrored in Rust (`lod_importance`), Python and
+ * Go. Higher zoom shows more detail.
+ */
+export function lodImportance(zoom: number): number {
+  if (!Number.isFinite(zoom)) return 0;
+  if (zoom < 3) return 3;
+  if (zoom < 5) return 2;
+  if (zoom < 7) return 1;
+  return 0;
 }
 
 export function supportsZeroCopy(wasm?: WasmTimelineModule | null): wasm is ZeroCopyWasmTimeline {
   const candidate = wasm as ZeroCopyWasmTimeline | null | undefined;
   return Boolean(
-    candidate?.prepare_events &&
+    (candidate?.prepare_events || candidate?.load_events_packed) &&
       candidate?.starts_view &&
       candidate?.ends_view &&
       candidate?.lons_view &&
@@ -91,17 +123,21 @@ export function createZeroCopyTimeline(
 ): ZeroCopyTimeline | null {
   if (!supportsZeroCopy(wasm) || events.length === 0) return null;
   const module = wasm;
-  module.prepare_events?.(events.length);
+  (module.prepare_events ?? module.load_events_packed)?.(events.length);
   const starts = module.starts_view?.();
   const ends = module.ends_view?.();
   const lons = module.lons_view?.();
   const lats = module.lats_view?.();
+  const importance = module.importance_view?.();
   if (!starts || !ends || !lons || !lats || starts.length < events.length) return null;
   for (let index = 0; index < events.length; index += 1) {
     starts[index] = events[index].start;
     ends[index] = events[index].end;
     lons[index] = events[index].lon;
     lats[index] = events[index].lat;
+    if (importance && index < importance.length) {
+      importance[index] = Math.max(0, Math.min(3, Math.round(events[index].importance ?? 2)));
+    }
   }
   module.build_index?.();
   const query = (
@@ -113,6 +149,7 @@ export function createZeroCopyTimeline(
     const count = module.query_index?.(start, end, bbox[0], bbox[1], bbox[2], bbox[3], laneCount) ?? 0;
     return {
       count,
+      clustered: module.clustered_count?.() ?? 0,
       indices: module.indices_view?.() ?? new Uint32Array(0),
       lanes: module.lanes_view?.() ?? new Uint32Array(0),
     };
@@ -120,11 +157,12 @@ export function createZeroCopyTimeline(
   return {
     size: events.length,
     query,
-    scrub: (year, bbox = [-180, -90, 180, 90]) => {
+    scrub: (year, bbox = [-180, -90, 180, 90], zoom = 0) => {
       if (!module.scrub_frame) return query(year, year, bbox, 3);
-      const count = module.scrub_frame(year, bbox[0], bbox[1], bbox[2], bbox[3]);
+      const count = module.scrub_frame(year, bbox[0], bbox[1], bbox[2], bbox[3], zoom);
       return {
         count,
+        clustered: module.clustered_count?.() ?? 0,
         indices: module.indices_view?.() ?? new Uint32Array(0),
         lanes: module.lanes_view?.() ?? new Uint32Array(0),
       };

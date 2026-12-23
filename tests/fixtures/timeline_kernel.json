@@ -61,5 +61,20 @@
     "cycle_start": "b",
     "expected_cycle": ["b", "c", "d", "b"],
     "acyclic_start": "e"
+  },
+  "lod": {
+    "note": "Zoom-adaptive decluttering: required importance is 3 below zoom 3, 2 below 5, 1 below 7, else 0.",
+    "year": 1000,
+    "bbox": [-20, -20, 20, 20],
+    "years": [1000, 1000, 1000, 1000, 900, 1000, 1000],
+    "lons": [0, 0, 0, 0, 0, 30, -10],
+    "lats": [0, 0, 0, 0, 0, 0, -10],
+    "importance": [0, 1, 2, 3, 3, 3, 3],
+    "queries": [
+      { "zoom": 2, "expected": [3, 6] },
+      { "zoom": 4, "expected": [2, 3, 6] },
+      { "zoom": 6, "expected": [1, 2, 3, 6] },
+      { "zoom": 8, "expected": [0, 1, 2, 3, 6] }
+    ]
   }
 }

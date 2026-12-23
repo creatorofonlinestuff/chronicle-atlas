@@ -356,7 +356,7 @@ export default function App() {
     if (typeof window === 'undefined') return 0;
     const raw = new URLSearchParams(window.location.search).get('stress');
     const value = Number(raw);
-    return Number.isFinite(value) ? Math.min(5000, Math.max(0, Math.round(value))) : 0;
+    return Number.isFinite(value) ? Math.min(10000, Math.max(0, Math.round(value))) : 0;
   }, []);
   const stressEvents = useMemo(
     () => (stressCount ? validStressEvents(generateStressEvents(stressCount)) : []),

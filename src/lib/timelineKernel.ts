@@ -6,11 +6,53 @@
  * go-tests/timeline_kernel_test.go (Go), pinned by
  * tests/fixtures/timeline_kernel.json.
  */
+import { lodImportance } from './wasmTimeline';
 
 export interface KernelEdge {
   from: string;
   to: string;
   weight: number;
+}
+
+export interface LodEventInput {
+  years: readonly number[];
+  lons: readonly number[];
+  lats: readonly number[];
+  importance: readonly number[];
+}
+
+/**
+ * Zoom-adaptive LOD filter shared with Rust (`lod_visible`), Python and Go:
+ * events at exactly `year` inside the bbox whose importance passes the zoom
+ * threshold.
+ */
+export function lodVisible(
+  events: LodEventInput,
+  year: number,
+  bbox: readonly [number, number, number, number],
+  zoom: number,
+): number[] {
+  const count = Math.min(
+    events.years.length,
+    events.lons.length,
+    events.lats.length,
+    events.importance.length,
+  );
+  const required = lodImportance(zoom);
+  const [minLon, minLat, maxLon, maxLat] = bbox;
+  const loLon = Math.min(minLon, maxLon);
+  const hiLon = Math.max(minLon, maxLon);
+  const loLat = Math.min(minLat, maxLat);
+  const hiLat = Math.max(minLat, maxLat);
+  const out: number[] = [];
+  for (let index = 0; index < count; index += 1) {
+    if (events.importance[index] < required) continue;
+    if (events.years[index] !== year) continue;
+    if (events.lons[index] < loLon || events.lons[index] > hiLon) continue;
+    if (events.lats[index] < loLat || events.lats[index] > hiLat) continue;
+    out.push(index);
+  }
+  return out;
 }
 
 /**
