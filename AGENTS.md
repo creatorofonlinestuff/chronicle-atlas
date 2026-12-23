@@ -79,7 +79,16 @@ Verify locally first with `npm run build; npm run preview` (http://localhost:417
 
 ## Current test tallies
 
-Vitest 606, pytest 84, Go 41, Rust 17.
+Vitest 655, pytest 85, Go 42, Rust 19.
+
+## Phase 4 additions
+
+- **Oracle gate split** (`src/lib/oracleGate.ts`, `src/lib/oracleHandler.ts`) - the serverless handler is a thin runtime wrapper; grounding, causal-direction checks, probe authorization, provider payload parsing/repair, retry policy, circuit breakers and header accounting are pure and unit-tested. `api/case-oracle.ts` injects `crypto.timingSafeEqual` for the stealth probe (`X-Oracle-Probe`, `ORACLE_PROBE_SECRET` >= 32 chars, always 404 when unauthorized).
+- **Era memory LRU** (`src/lib/eraBoundaries.ts`) - the six most recent parsed era collections are reused by reference; `MapWorkspace` gates `GeoJSONSource.setData()` on era transitions only, coalesced through one animation frame with an epoch token. The Wasm kernel gained the fused `scrub_frame(year, bbox)` entry point.
+- **Lightweight case index** (`src/data/caseStudyIndex.ts`) - the shell, map pins and deep links use a small index; the 38 KB dossier corpus loads only with the lazy case studio or on demand. Panels, the map and the model lens are code-split; `npm run check:graph` enforces initial gzipped JS < 180 KB and Wasm < 100 KB.
+- **Shareable deep links** (`src/lib/deepLink.ts`) - `?a=&b=&year=&edges=&lon=&lat=&zoom=` is validated, clamped and merged without dropping unknown parameters such as `?stress=`.
+- **Graph analytics** (`src/lib/causalGraph.ts`) - Brandes betweenness, bridge detection and edge-type-filtered weighted shortest paths, surfaced by the comparison matrix and the animated causal-trace map overlay.
+- **GPL-3.0 data boundary** - `DataAttribution` documents the pinned upstream commit (`2bc211ee…`), the era data license and its separation from application source; `check:graph` fails on any static import or `include_str!` of `public/data/eras/`.
 
 ## Level 7 additions
 

@@ -233,6 +233,7 @@ The app is zero-key by design. Optional variables (see `.env.example`):
 | `MISTRAL_MODEL` | no | Mistral model id (defaults to `mistral-small-latest`) |
 | `VITE_WASM_TIMELINE` | no | Set to `1` only after copying `rust-timeline/pkg/*` into `public/wasm/`; unset keeps the TS fallback and avoids a 404 |
 | `VITE_ORACLE_ENABLED` | no | Set to `1` only when `/api/case-oracle` is deployed and reachable; unset uses the deterministic grounded historian |
+| `ORACLE_PROBE_SECRET` | no | Server-side only. At least 32 characters; enables the stealth `X-Oracle-Probe` diagnostic on `/api/case-oracle`. Unset means every probe header gets a plain 404 |
 
 Never commit real values. Add them to Vercel with `vercel env add GEMINI_API_KEY` (stdin, `--sensitive`). If the OpenRouter account has no credits, point `OPENROUTER_MODEL` at a currently available free model; otherwise the archive edition is returned.
 

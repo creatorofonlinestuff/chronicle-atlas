@@ -3,9 +3,8 @@ import { defineConfig } from 'vitest/config';
 
 export default defineConfig({
   plugins: [react()],
-  // Chronicle Atlas ships MapLibre GL plus the full simulation registry in one
-  // offline-first bundle. The gzip payload (~630 kB) is deliberate; the default
-  // 500 kB raw-chunk warning is not actionable without splitting the map.
+  // The map stack is code-split from the shell, so the initial chunk stays
+  // under the 180 kB gzip budget enforced by npm run check:graph.
   build: { chunkSizeWarningLimit: 2200 },
   test: {
     environment: 'jsdom',
