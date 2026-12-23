@@ -79,7 +79,15 @@ Verify locally first with `npm run build; npm run preview` (http://localhost:417
 
 ## Current test tallies
 
-Vitest 655, pytest 85, Go 42, Rust 19.
+Vitest 673, pytest 87, Go 42, Rust 20.
+
+## Phase 5 additions
+
+- **Packed Wasm spatial index** (`rust-timeline/src/lib.rs`) - CSR grid, per-event importance and a fused `scrub_frame(year, bbox, zoom)` with zoom-adaptive LOD decluttering into per-cell cluster counts. Release measurement: 0.0078 ms/query for 10,000 events (budget 0.025 ms). `?stress=` now caps at 10,000 and `audit:perf` covers 2,000 / 5,000 / 10,000.
+- **Polity lineage** (`src/map/polityLayer.ts`, `public/data/polities/`) - a GPL-3.0 lineage manifest derived at build time from the era snapshots, runtime-fetched and validated. Clicking the map with historical borders resolves the contemporaneous polity, sovereign lineage, border-precision confidence and nearest dated toponym in the map's inspector card; vassal/disputed boundaries get their own dashed layer.
+- **Counterfactual lens** (`src/lib/counterfactual.ts`) - sever edges or nodes and re-derive reachability, orphaned components, bridge criticality and Brandes betweenness shift, with amber dashed broken-cascade tracing on the map. Reachability and criticality are mirrored in Rust, Python and Go against the shared fixture.
+- **Phase 5 i18n** (`src/i18n/`) - typed en/hi dictionaries with a zero-missing-key test; `?lang=` is validated and the Case Oracle prompt honours the active locale while keeping citation pruning unchanged.
+- **Probe provisioning** - `ORACLE_PROBE_SECRET` is configured as a Vercel production Secret (48 random characters, never committed). Live checks: wrong secret 404, valid secret 200 with provider diagnostics and a <256-token budget, over-budget 400, no secret in headers or body.
 
 ## Phase 4 additions
 
