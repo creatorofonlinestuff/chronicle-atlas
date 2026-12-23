@@ -19,7 +19,6 @@ interface ArchivalRailProps {
   onShare: () => void;
   sound: boolean;
   onSound: () => void;
-  modelCount: number;
   shockCount: number;
   caseCount: number;
 }
@@ -28,7 +27,7 @@ export function ArchivalRail(props: ArchivalRailProps) {
   const items: RailItem[] = [
     { id: 'era', label: 'Era & Timeline', short: 'Era', icon: Hourglass },
     { id: 'cases', label: 'Thirty Case Studies', short: 'Cases', icon: BookOpen, badge: String(props.caseCount) },
-    { id: 'models', label: '34-Model Lens', short: 'Models', icon: Sigma, badge: String(props.modelCount) },
+    { id: 'models', label: '34-Model Lens', short: 'Models', icon: Sigma },
     { id: 'shocks', label: 'Shock Injector', short: 'Shocks', icon: Zap, badge: props.shockCount > 0 ? String(props.shockCount) : undefined },
     { id: 'war', label: 'War Room & Oracle', short: 'War Room', icon: Swords },
     { id: 'sources', label: 'Source Analyzers', short: 'Sources', icon: ScrollText },

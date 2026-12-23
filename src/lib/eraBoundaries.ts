@@ -29,6 +29,9 @@ export interface EraManifest {
   generatedAt: string;
   source: string;
   sourceUrl: string;
+  /** Pinned upstream commit for the GPL-3.0 derived data, when recorded. */
+  sourceCommit?: string;
+  sourceCommitUrl?: string;
   license: string;
   licenseUrl: string;
   note: string;
@@ -127,6 +130,8 @@ export function parseEraManifest(raw: unknown): EraManifest | null {
     generatedAt: typeof data.generatedAt === 'string' ? data.generatedAt : '',
     source: typeof data.source === 'string' ? data.source : 'historical-basemaps',
     sourceUrl: typeof data.sourceUrl === 'string' ? data.sourceUrl : ERA_SOURCE_URL,
+    sourceCommit: typeof data.sourceCommit === 'string' ? data.sourceCommit : undefined,
+    sourceCommitUrl: typeof data.sourceCommitUrl === 'string' ? data.sourceCommitUrl : undefined,
     license: typeof data.license === 'string' ? data.license : ERA_LICENSE,
     licenseUrl: typeof data.licenseUrl === 'string' ? data.licenseUrl : 'https://www.gnu.org/licenses/gpl-3.0.html',
     note: typeof data.note === 'string' ? data.note : '',

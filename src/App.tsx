@@ -1,33 +1,18 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Columns2, Eye, Layers, Radar, ScrollText, Truck, Waypoints, Zap, Ghost as GhostIcon } from 'lucide-react';
-import { BranchTreePanel, type CompareStat } from './components/BranchTreePanel';
-import { ArchiveSheet, type ArchiveTab } from './components/ArchiveSheet';
+import type { CompareStat } from './components/BranchTreePanel';
+import type { ArchiveTab } from './components/ArchiveSheet';
 import { ArchivalRail, type RailId } from './components/ArchivalRail';
-import { CaseStudiesSheet, type BoundaryStatus } from './components/CaseStudiesSheet';
-import { DecisionPanel } from './components/DecisionPanel';
-import { DispatchModal } from './components/DispatchModal';
-import { DossierDrawer } from './components/DossierDrawer';
-import { EraSheet } from './components/EraSheet';
-import { EventDossier } from './components/EventDossier';
-import { GrandStrategy } from './components/GrandStrategy';
-import { MapWorkspace, type MapHandle, type MapOverlays, type SandboxMode } from './components/MapWorkspace';
-import { ModelsSheet } from './components/ModelsSheet';
-import { ShockPanel, type ShockPreviewRow } from './components/ShockPanel';
-import { ShockSheet } from './components/ShockSheet';
+import type { BoundaryStatus } from './components/CaseStudiesSheet';
+import type { MapHandle, MapOverlays, SandboxMode } from './components/MapWorkspace';
 import { SandboxToolbar } from './components/SandboxToolbar';
-import { ScenarioBuilder } from './components/ScenarioBuilder';
-import { ScenarioDrawer } from './components/ScenarioDrawer';
-import { SplitComparator } from './components/SplitComparator';
-import { WarRoomSheet } from './components/WarRoomSheet';
 import type { EngineStatus } from './components/WarRoom';
 import { Popover, PopoverContent, PopoverTrigger } from './components/ui/popover';
 import {
-  nearestStudy,
-  studiesForTheme,
   type CaseStudy,
   type CaseStudyTheme,
 } from './data/caseStudies';
-import { CASE_STUDIES, CASE_STUDY_BY_ID } from './data/caseStudiesData';
+import { CASE_STUDY_INDEX, CASE_STUDY_INDEX_BY_ID } from './data/caseStudyIndex';
 import { SCENARIOS, SCENARIO_BY_ID } from './data/scenarios';
 import type {
   Corridor,
@@ -52,7 +37,6 @@ import { choicesFromShare, encodeState, parseHash, shareUrl } from './lib/encode
 import { greatCircleArc, haversineKm } from './lib/geo';
 import { mergeDeepLink, parseDeepLink } from './lib/deepLink';
 import { CAUSAL_EDGE_TYPES, type CausalEdge, type CausalEdgeType } from './lib/causalGraph';
-import { buildBroadsheet } from './lib/broadsheet';
 import { createNote, noteStore, type ChronicleNote } from './lib/notes';
 import { defaultSession, sessionStore, type CameraState, type SessionSnapshot } from './lib/session';
 import { applyShocks, createShock, type Shock, type ShockType } from './lib/shocks';
@@ -63,9 +47,7 @@ import {
   persistStrategy,
   restoreStrategy,
 } from './lib/sync/strategyCampaign';
-import { WORLD_GAZETTEER } from './lib/topicStudio';
-import { epidemicFront, isochronesNow, realityDivergenceJs, replayDiagnostics } from './sim/replay';
-import { generateDispatch, type DispatchArticle } from './sim/dispatch';
+import type { DispatchArticle } from './sim/dispatch';
 import { solveScenarioDiplomacy, type DiplomacyResult } from './sim/diplomacy';
 import {
   MONSOON_LABEL,
@@ -76,8 +58,6 @@ import {
   type SparkPoint,
 } from './sim/econ';
 import { buildHydroNetwork, solveHydro, type HydroResult } from './sim/hydro';
-import { ERA_CAMPAIGNS, ERA_CAMPAIGN_BY_ID, eraCampaignForScenario, eraSupplyOptions } from './sim/eraCampaigns';
-import { MODEL_BY_ID_ALL, ALL_MODELS, evaluateAllModels, fmtModel } from './sim/modelIndex';
 import {
   archivalContact,
   createReconSession,
@@ -97,7 +77,6 @@ import {
 } from './sim/particleFilter';
 import { bboxForHubs } from './sim/voronoi';
 import { scenarioPackFromScenario, type ScenarioPack } from './sim/scenarioCodec';
-import { supplyReport } from './sim/supplyTransport';
 import {
   advanceDecade,
   applyStrategyPolicies,
@@ -116,6 +95,70 @@ import {
 } from './sim/timeline';
 
 type Boot = SessionSnapshot;
+
+// The map stack (MapLibre) is the largest dependency and is only needed once
+// the workspace paints; splitting it keeps the initial shell small.
+const MapWorkspace = lazy(() =>
+  import('./components/MapWorkspace').then((module) => ({ default: module.MapWorkspace })),
+);
+const SplitComparator = lazy(() =>
+  import('./components/SplitComparator').then((module) => ({ default: module.SplitComparator })),
+);
+const ArchiveSheet = lazy(() =>
+  import('./components/ArchiveSheet').then((module) => ({ default: module.ArchiveSheet })),
+);
+const BranchTreePanel = lazy(() =>
+  import('./components/BranchTreePanel').then((module) => ({ default: module.BranchTreePanel })),
+);
+const CaseStudiesSheet = lazy(() =>
+  import('./components/CaseStudiesSheet').then((module) => ({ default: module.CaseStudiesSheet })),
+);
+const DecisionPanel = lazy(() =>
+  import('./components/DecisionPanel').then((module) => ({ default: module.DecisionPanel })),
+);
+const DispatchModal = lazy(() =>
+  import('./components/DispatchModal').then((module) => ({ default: module.DispatchModal })),
+);
+const DossierDrawer = lazy(() =>
+  import('./components/DossierDrawer').then((module) => ({ default: module.DossierDrawer })),
+);
+const EraSheet = lazy(() => import('./components/EraSheet').then((module) => ({ default: module.EraSheet })));
+const EventDossier = lazy(() =>
+  import('./components/EventDossier').then((module) => ({ default: module.EventDossier })),
+);
+const GrandStrategy = lazy(() =>
+  import('./components/GrandStrategy').then((module) => ({ default: module.GrandStrategy })),
+);
+const ModelsSheet = lazy(() =>
+  import('./components/ModelsSheet').then((module) => ({ default: module.ModelsSheet })),
+);
+const ShockPanel = lazy(() =>
+  import('./components/ShockPanel').then((module) => ({ default: module.ShockPanel })),
+);
+const ShockSheet = lazy(() =>
+  import('./components/ShockSheet').then((module) => ({ default: module.ShockSheet })),
+);
+const ScenarioBuilder = lazy(() =>
+  import('./components/ScenarioBuilder').then((module) => ({ default: module.ScenarioBuilder })),
+);
+const ScenarioDrawer = lazy(() =>
+  import('./components/ScenarioDrawer').then((module) => ({ default: module.ScenarioDrawer })),
+);
+const WarRoomSheet = lazy(() =>
+  import('./components/WarRoomSheet').then((module) => ({ default: module.WarRoomSheet })),
+);
+
+function MapFallback() {
+  return <div className="map-canvas-wrap" aria-hidden="true" />;
+}
+
+/** Nearest case to a year using only the lightweight index. */
+function nearestIndexStudy(year: number) {
+  return CASE_STUDY_INDEX.reduce(
+    (best, entry) => (Math.abs(entry.anchor - year) < Math.abs(best.anchor - year) ? entry : best),
+    CASE_STUDY_INDEX[0],
+  );
+}
 
 function readBoot(): Boot {
   const fallback = SCENARIO_BY_ID['grand-trunk'] ?? SCENARIOS[0];
@@ -170,7 +213,7 @@ export default function App() {
   const [boot] = useState(readBoot);
   const [deepLink] = useState(() =>
     parseDeepLink(typeof window !== 'undefined' ? window.location.search : '', {
-      caseIds: new Set(Object.keys(CASE_STUDY_BY_ID)),
+      caseIds: new Set(Object.keys(CASE_STUDY_INDEX_BY_ID)),
       minYear: -2600,
       maxYear: 1991,
     }),
@@ -293,13 +336,7 @@ export default function App() {
   );
   const simScenario = useMemo(() => applyShocks(policyScenario, shocks), [policyScenario, shocks]);
 
-  const eraCampaign = useMemo(() => eraCampaignForScenario(scenario.id), [scenario.id]);
-  const theaterSupply = useMemo(
-    () => supplyReport(scenario, eraCampaign ? eraSupplyOptions(eraCampaign) : {}),
-    [scenario, eraCampaign],
-  );
-  const enemyTruth = useMemo(() => reconTruth(scenario), [scenario]);
-  const reconEllipse = useMemo(() => reconReadout(recon).ellipse, [recon]);
+  const enemyTruth = useMemo(() => reconTruth(scenario), [scenario]);  const reconEllipse = useMemo(() => reconReadout(recon).ellipse, [recon]);
   const fogBounds = useMemo(() => {
     const [minLon, minLat, maxLon, maxLat] = bboxForHubs(scenario.hubs, 2);
     return { minLon, minLat, maxLon, maxLat };
@@ -327,13 +364,16 @@ export default function App() {
   );
   const casePins = useMemo(
     () => [
-      ...studiesForTheme(CASE_STUDIES, caseTheme).map((study) => ({
-        id: study.id,
-        title: study.title,
-        year: study.span.anchor,
-        lon: study.coord.lon,
-        lat: study.coord.lat,
-        theme: study.themes[0],
+      ...(caseTheme === 'all'
+        ? CASE_STUDY_INDEX
+        : CASE_STUDY_INDEX.filter((entry) => entry.themes.includes(caseTheme))
+      ).map((entry) => ({
+        id: entry.id,
+        title: entry.title,
+        year: entry.anchor,
+        lon: entry.lon,
+        lat: entry.lat,
+        theme: entry.themes[0],
       })),
       ...stressEvents.map((event) => ({
         id: event.id,
@@ -347,35 +387,49 @@ export default function App() {
     [caseTheme, stressEvents],
   );
   const boundaryYear = selectedCaseId
-    ? CASE_STUDY_BY_ID[selectedCaseId]?.span.anchor ?? caseYear
+    ? CASE_STUDY_INDEX_BY_ID[selectedCaseId]?.anchor ?? caseYear
     : Math.round(caseYear / 25) * 25;
-  const selectedCase = selectedCaseId ? CASE_STUDY_BY_ID[selectedCaseId] ?? null : null;
-  const historicalArcs = useMemo(() => {
-    if (!selectedCase) return [];
-    const seen = new Set<string>();
-    return selectedCase.meanwhile.flatMap((note) => {
-      const target = note.caseStudyId ? CASE_STUDY_BY_ID[note.caseStudyId] : null;
-      if (!target) return [];
-      const key = [selectedCase.id, target.id].sort().join('|');
-      if (seen.has(key)) return [];
-      seen.add(key);
-      const kind =
-        selectedCase.themes.includes('trade') && target.themes.includes('trade')
-          ? 'trade'
-          : selectedCase.polity.id === target.polity.id
-            ? 'succession'
-            : 'parallel';
-      return [
-        {
-          id: key,
-          kind,
-          coordinates: greatCircleArc(selectedCase.coord, target.coord),
-        },
-      ];
+  const selectedCase = selectedCaseId ? CASE_STUDY_INDEX_BY_ID[selectedCaseId] ?? null : null;
+  // The Meanwhile arcs need the full dossier; load it on demand instead of
+  // keeping the 38 KB case corpus in the initial shell.
+  const [historicalArcs, setHistoricalArcs] = useState<
+    { id: string; kind: string; coordinates: [number, number][] }[]
+  >([]);
+  useEffect(() => {
+    if (!selectedCaseId) {
+      setHistoricalArcs([]);
+      return;
+    }
+    let alive = true;
+    void import('./data/caseStudiesData').then(({ CASE_STUDY_BY_ID }) => {
+      if (!alive) return;
+      const study = CASE_STUDY_BY_ID[selectedCaseId];
+      if (!study) return;
+      const byId = CASE_STUDY_BY_ID;
+      const seen = new Set<string>();
+      setHistoricalArcs(
+        study.meanwhile.flatMap((note) => {
+          const target = note.caseStudyId ? byId[note.caseStudyId] : null;
+          if (!target) return [];
+          const key = [study.id, target.id].sort().join('|');
+          if (seen.has(key)) return [];
+          seen.add(key);
+          const kind =
+            study.themes.includes('trade') && target.themes.includes('trade')
+              ? 'trade'
+              : study.polity.id === target.polity.id
+                ? 'succession'
+                : 'parallel';
+          return [{ id: key, kind, coordinates: greatCircleArc(study.coord, target.coord) }];
+        }),
+      );
     });
-  }, [selectedCase]);
+    return () => {
+      alive = false;
+    };
+  }, [selectedCaseId]);
   const politiesAtSelected = boundaryResult && selectedCase
-    ? politiesAtPoint(boundaryResult.collection, selectedCase.coord.lon, selectedCase.coord.lat)
+    ? politiesAtPoint(boundaryResult.collection, selectedCase.lon, selectedCase.lat)
     : [];
   const boundaryStatus: BoundaryStatus = {
     enabled: historicalBorders,
@@ -394,16 +448,18 @@ export default function App() {
       setHistoricalPlaces([]);
       return;
     }
-    const study = selectedCaseId ? CASE_STUDY_BY_ID[selectedCaseId] : nearestStudy(CASE_STUDIES, boundaryYear);
+    const study = selectedCaseId
+      ? CASE_STUDY_INDEX_BY_ID[selectedCaseId]
+      : nearestIndexStudy(boundaryYear);
     if (!study) return;
     let alive = true;
     setBoundaryLoading(true);
     const timer = window.setTimeout(() => {
       const bbox: [number, number, number, number] = [
-        Math.max(-180, study.coord.lon - 6),
-        Math.max(-85, study.coord.lat - 5),
-        Math.min(180, study.coord.lon + 6),
-        Math.min(85, study.coord.lat + 5),
+        Math.max(-180, study.lon - 6),
+        Math.max(-85, study.lat - 5),
+        Math.min(180, study.lon + 6),
+        Math.min(85, study.lat + 5),
       ];
       void (async () => {
         // Layer order: bundled era snapshot -> live OpenHistoricalMap -> CShapes
@@ -437,7 +493,9 @@ export default function App() {
   }, [selectedCaseId]);
 
   const fetchCaseDossier = useCallback(async () => {
-    const study = selectedCaseId ? CASE_STUDY_BY_ID[selectedCaseId] : null;
+    if (!selectedCaseId) return;
+    const { CASE_STUDY_BY_ID } = await import('./data/caseStudiesData');
+    const study = CASE_STUDY_BY_ID[selectedCaseId];
     if (!study) return;
     setCaseDossierLoading(true);
     const dossier = await enrichCaseStudy(study, { force: true });
@@ -446,13 +504,13 @@ export default function App() {
   }, [selectedCaseId]);
 
   const openCaseStudy = useCallback((id: string) => {
-    const study = CASE_STUDY_BY_ID[id];
-    if (!study) {
+    const summary = CASE_STUDY_INDEX_BY_ID[id];
+    if (!summary) {
       if (id.startsWith('stress-')) setToast('Synthetic benchmark event \u2014 not a historical case study.');
       return;
     }
     setSelectedCaseId(id);
-    setCaseYear(study.span.anchor);
+    setCaseYear(summary.anchor);
     setPanel('cases');
   }, []);
 
@@ -465,14 +523,14 @@ export default function App() {
   const traceCausalChain = useCallback((edges: CausalEdge[]) => {
     setCausalTrace(
       edges.flatMap((edge) => {
-        const from = CASE_STUDY_BY_ID[edge.from];
-        const to = CASE_STUDY_BY_ID[edge.to];
+        const from = CASE_STUDY_INDEX_BY_ID[edge.from];
+        const to = CASE_STUDY_INDEX_BY_ID[edge.to];
         if (!from || !to) return [];
         return [
           {
             id: `${edge.type}:${edge.from}->${edge.to}`,
             type: edge.type,
-            coordinates: greatCircleArc(from.coord, to.coord),
+            coordinates: greatCircleArc({ lon: from.lon, lat: from.lat }, { lon: to.lon, lat: to.lat }),
           },
         ];
       }),
@@ -575,94 +633,6 @@ export default function App() {
         ? sparkline(scenario, historicalChoices(scenario, scenario.range[1]), { monsoon, dams, gauge }, 5)
         : [],
     [panel, scenario, monsoon, dams, gauge],
-  );
-
-  const diagnostics = useMemo(
-    () => replayDiagnostics(simScenario, path, { monsoon, dams, gauge }, 10),
-    [simScenario, path, monsoon, dams, gauge],
-  );
-
-  const epidemic = useMemo(
-    () => (overlays.epidemic ? epidemicFront(simScenario, sim) : []),
-    [overlays.epidemic, simScenario, sim],
-  );
-
-  const isochrones = useMemo(
-    () =>
-      overlays.isochrones
-        ? isochronesNow(
-            {
-              scenario: simScenario,
-              year,
-              sim,
-              ghost: ghostSim ?? sim,
-              path,
-              monsoon,
-              dams,
-              gauge,
-            },
-            80,
-          )
-        : null,
-    [overlays.isochrones, simScenario, year, sim, ghostSim, path, monsoon, dams, gauge],
-  );
-
-  const shockPreview = useMemo<ShockPreviewRow[]>(() => {
-    if (!shockTarget || !shockType) return [];
-    const candidate = createShock(shockType, shockTarget.kind, shockTarget.id);
-    const draftScenario = applyShocks(scenario, [...shocks, candidate]);
-    const draftSim = simulate(draftScenario, year, path, { monsoon, dams, gauge });
-    const baseModels = evaluateAllModels({
-      scenario: simScenario,
-      year,
-      sim,
-      ghost: ghostSim ?? sim,
-      path,
-      monsoon,
-      dams,
-      gauge,
-    });
-    const draftModels = evaluateAllModels({
-      scenario: draftScenario,
-      year,
-      sim: draftSim,
-      ghost: ghostSim ?? sim,
-      path,
-      monsoon,
-      dams,
-      gauge,
-    });
-    return baseModels
-      .map((m, index) => {
-        const draft = draftModels[index];
-        const scale = (Math.abs(m.value) + Math.abs(draft.value)) / 2;
-        const delta = Math.abs(draft.value - m.value) / Math.max(1e-9, scale);
-        return {
-          id: m.id,
-          name: MODEL_BY_ID_ALL[m.id]?.short ?? m.id,
-          before: m.value,
-          after: draft.value,
-          delta,
-        };
-      })
-      .sort((a, b) => b.delta - a.delta)
-      .slice(0, 5);
-  }, [shockTarget, shockType, shocks, scenario, simScenario, year, sim, ghostSim, path, monsoon, dams, gauge]);
-  const models = useMemo(
-    () =>
-      panel === 'warroom' || panel === 'models'
-        ? evaluateAllModels({
-            scenario: simScenario,
-            year,
-            sim,
-            ghost: ghostSim ?? sim,
-            path,
-            monsoon,
-            dams,
-            gauge,
-          })
-        : [],
-    [panel, simScenario, year, sim, ghostSim, path, monsoon, dams, gauge],
   );
 
   useEffect(() => {
@@ -942,7 +912,7 @@ export default function App() {
     setPanel(null);
   };
 
-  const chooseOption = (optionId: string) => {
+  const chooseOption = async (optionId: string) => {
     if (!openDecision) return;
     const option = openDecision.options.find((o) => o.id === optionId);
     if (!option) return;
@@ -954,6 +924,7 @@ export default function App() {
     setPlaying(false);
     if (!option.historical) {
       const nextSim = simulate(simScenario, nextYear, next, { monsoon, dams, gauge });
+      const { generateDispatch } = await import('./sim/dispatch');
       setDispatch(generateDispatch(scenario, nextYear, next, nextSim.metrics));
       setOracleGrounding([]);
       setDispatchOpen(true);
@@ -961,7 +932,8 @@ export default function App() {
     if (sound) playChime('fork');
   };
 
-  const openDispatch = () => {
+  const openDispatch = async () => {
+    const { generateDispatch } = await import('./sim/dispatch');
     setDispatch(generateDispatch(scenario, year, path, sim.metrics));
     setOracleGrounding([]);
     setDispatchOpen(true);
@@ -977,9 +949,18 @@ export default function App() {
     setOracleBusy(true);
     const recordedSim =
       ghostSim ?? simulate(scenario, year, historicalChoices(scenario, year), { monsoon, dams, gauge });
-    const altModels = models.length
-      ? models
-      : evaluateAllModels({ scenario, year, sim, ghost: recordedSim, path, monsoon, dams, gauge });
+    // The 34-model registry is only needed when the oracle is actually asked.
+    const { evaluateAllModels, MODEL_BY_ID_ALL, fmtModel } = await import('./sim/modelIndex');
+    const altModels = evaluateAllModels({
+      scenario,
+      year,
+      sim,
+      ghost: recordedSim,
+      path,
+      monsoon,
+      dams,
+      gauge,
+    });
     const recordedModels = evaluateAllModels({
       scenario,
       year,
@@ -1067,7 +1048,8 @@ export default function App() {
     setToast('Chronicle JSON exported.');
   };
 
-  const exportMarkdown = () => {
+  const exportMarkdown = async () => {
+    const { generateDispatch } = await import('./sim/dispatch');
     const article = generateDispatch(scenario, year, path, sim.metrics);
     const recorded = ghostSim?.metrics ?? sim.metrics;
     const md = [
@@ -1201,7 +1183,12 @@ export default function App() {
     if (sound) playChime('fork');
   };
 
-  const exportBroadsheet = () => {
+  const exportBroadsheet = async () => {
+    const [{ generateDispatch }, { realityDivergenceJs }, { buildBroadsheet }] = await Promise.all([
+      import('./sim/dispatch'),
+      import('./sim/replay'),
+      import('./lib/broadsheet'),
+    ]);
     const article = dispatch ?? generateDispatch(scenario, year, path, sim.metrics);
     const mapImage = mapHandle.current?.capture() ?? null;
     const divergence = realityDivergenceJs(sim, ghostSim ?? sim);
@@ -1289,6 +1276,7 @@ export default function App() {
       </header>
 
       <main className="workspace">
+        <Suspense fallback={<MapFallback />}>
         {splitOpen ? (
           <SplitComparator
             scenario={scenario}
@@ -1316,9 +1304,10 @@ export default function App() {
           playing={playing}
           speed={speed}
           overlays={overlays}
-          epidemic={epidemic}
-          isochrones={isochrones}
-          supplyFlows={theaterSupply.flows}
+          monsoon={monsoon}
+          dams={dams}
+          gauge={gauge}
+          modelScenario={simScenario}
           reconEllipse={reconEllipse}
           fogCells={fogCells}
           depots={campaignPack.depots}
@@ -1345,6 +1334,7 @@ export default function App() {
           }}
           />
         )}
+        </Suspense>
 
         <section className="atlas-readout" aria-label="Current atlas readout">
           <div className="readout-branch">
@@ -1502,15 +1492,15 @@ export default function App() {
             setSound(next);
             if (next) playChime('open');
           }}
-          modelCount={ALL_MODELS.length}
           shockCount={shocks.length}
-          caseCount={CASE_STUDIES.length}
+          caseCount={CASE_STUDY_INDEX.length}
         />
 
         <p className="attribution">
           © OpenMapTiles · © OpenStreetMap contributors · Tiles: OpenFreeMap · Simulation figures are fictional.
         </p>
 
+        <Suspense fallback={null}>
         {panel === 'scenarios' && (
           <ScenarioDrawer
             scenarios={allScenarios}
@@ -1553,7 +1543,6 @@ export default function App() {
             sparkHist={sparkHist}
             divergence={divergence}
             engines={engines}
-            models={models}
             onGhost={() => setGhost((g) => !g)}
             onMonsoon={setMonsoon}
             onToggleDam={toggleDam}
@@ -1578,13 +1567,10 @@ export default function App() {
             playing={playing}
             speed={speed}
             choices={path}
-            diagnostics={diagnostics}
-            eras={ERA_CAMPAIGNS}
-            activeEraId={eraCampaign?.id ?? null}
-            onEnterEra={(id) => {
-              const campaign = ERA_CAMPAIGN_BY_ID[id];
-              if (campaign) selectScenario(campaign.scenarioId);
-            }}
+            monsoon={monsoon}
+            dams={dams}
+            gauge={gauge}
+            onEnterCampaign={(id) => selectScenario(id)}
             onYear={setYear}
             onTogglePlay={() => setPlaying((p) => !p)}
             onSpeed={setSpeed}
@@ -1606,7 +1592,6 @@ export default function App() {
         {panel === 'cases' && (
           <CaseStudiesSheet
             open
-            studies={CASE_STUDIES}
             year={caseYear}
             theme={caseTheme}
             selectedId={selectedCaseId}
@@ -1625,8 +1610,8 @@ export default function App() {
             onTheme={setCaseTheme}
             onSelect={(id) => {
               setSelectedCaseId(id);
-              const study = id ? CASE_STUDY_BY_ID[id] : null;
-              if (study) setCaseYear(study.span.anchor);
+              const summary = id ? CASE_STUDY_INDEX_BY_ID[id] : null;
+              if (summary) setCaseYear(summary.anchor);
             }}
             onFetchDossier={() => {
               void fetchCaseDossier();
@@ -1665,7 +1650,6 @@ export default function App() {
           <GrandStrategy
             scenario={scenario}
             state={strategy}
-            supply={theaterSupply}
             recon={recon}
             fog={fogReadout}
             onRecon={runRecon}
@@ -1694,7 +1678,13 @@ export default function App() {
             year={year}
             active={shocks}
             selectedType={shockType}
-            preview={shockPreview}
+            simScenario={simScenario}
+            sim={sim}
+            ghostSim={ghostSim}
+            path={path}
+            monsoon={monsoon}
+            dams={dams}
+            gauge={gauge}
             onSelectType={setShockType}
             onInject={injectShock}
             onRemove={(id) => setShocks((current) => current.filter((s) => s.id !== id))}
@@ -1707,7 +1697,18 @@ export default function App() {
         )}
 
         {panel === 'models' && (
-          <ModelsSheet open onClose={() => setPanel(null)} models={models} year={year} />
+          <ModelsSheet
+            open
+            onClose={() => setPanel(null)}
+            year={year}
+            scenario={simScenario}
+            sim={sim}
+            ghostSim={ghostSim}
+            path={path}
+            monsoon={monsoon}
+            dams={dams}
+            gauge={gauge}
+          />
         )}
 
         {panel === 'archive' && (
@@ -1723,7 +1724,6 @@ export default function App() {
             metrics={sim.metrics}
             recorded={ghostSim?.metrics}
             diplomacy={diplomacy}
-            gazetteer={WORLD_GAZETTEER}
             onFuseIntel={fuseIntel}
             saved={customScenarios}
             onSaveScenario={saveCustomScenario}
@@ -1776,6 +1776,7 @@ export default function App() {
             onClose={() => setDispatchOpen(false)}
           />
         )}
+        </Suspense>
 
         {toast && (
           <div className="toast" role="status">

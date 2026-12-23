@@ -2,13 +2,11 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { SCENARIO_BY_ID } from '../data/scenarios';
 import { createShock } from '../lib/shocks';
-import { ShockPanel, type ShockPreviewRow } from './ShockPanel';
+import { simulate } from '../sim/econ';
+import { ShockPanel } from './ShockPanel';
 
 const scenario = SCENARIO_BY_ID['grand-trunk'];
-const preview: ShockPreviewRow[] = [
-  { id: 'tinbergen', name: 'Gravity trade', before: 100, after: 80, delta: 0.2 },
-  { id: 'fiedler', name: 'Fiedler λ₂', before: 0.1, after: 0.08, delta: 0.2 },
-];
+const sim = simulate(scenario, 1700, [], { monsoon: 'normal', dams: [], gauge: 'auto' });
 
 function renderPanel(overrides: Partial<Parameters<typeof ShockPanel>[0]> = {}) {
   const props = {
@@ -17,7 +15,13 @@ function renderPanel(overrides: Partial<Parameters<typeof ShockPanel>[0]> = {}) 
     year: 1700,
     active: [],
     selectedType: null,
-    preview: [],
+    simScenario: scenario,
+    sim,
+    ghostSim: null,
+    path: [],
+    monsoon: 'normal' as const,
+    dams: [],
+    gauge: 'auto' as const,
     onSelectType: vi.fn(),
     onInject: vi.fn(),
     onRemove: vi.fn(),
@@ -46,9 +50,9 @@ describe('shock injector panel', () => {
   });
 
   it('shows the before/after preview and injects', () => {
-    const props = renderPanel({ selectedType: 'silver-influx', preview });
-    expect(screen.getByText('Gravity trade')).toBeInTheDocument();
-    expect(screen.getByText('100.0 → 80.00')).toBeInTheDocument();
+    const props = renderPanel({ selectedType: 'silver-influx' });
+    expect(screen.getByText('Top 5 impacted models')).toBeInTheDocument();
+    expect(screen.getAllByText(/→/).length).toBeGreaterThan(0);
     fireEvent.click(screen.getByRole('button', { name: 'Inject shock' }));
     expect(props.onInject).toHaveBeenCalled();
   });

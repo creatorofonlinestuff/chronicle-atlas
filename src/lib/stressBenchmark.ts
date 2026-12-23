@@ -3,7 +3,7 @@
  * The fixture is synthetic and clearly labelled; it exists to benchmark the
  * map/timeline, not to add historical claims.
  */
-import { CASE_STUDIES } from '../data/caseStudiesData';
+import { CASE_STUDY_INDEX } from '../data/caseStudyIndex';
 import type { CaseStudyTheme } from '../data/caseStudies';
 import { isValidCoordinate } from '../data/caseStudies';
 
@@ -53,10 +53,10 @@ export function generateStressEvents(count = STRESS_MAX_EVENTS): StressEvent[] {
   const random = mulberry32(0x51a7e55);
   const events: StressEvent[] = [];
   for (let index = 0; index < total; index += 1) {
-    const seed = CASE_STUDIES[index % CASE_STUDIES.length];
-    const year = clamp(Math.round(seed.span.anchor + (random() - 0.5) * 120), STRESS_MIN_YEAR, STRESS_MAX_YEAR);
-    const lon = clamp(seed.coord.lon + (random() - 0.5) * 8, -179.9, 179.9);
-    const lat = clamp(seed.coord.lat + (random() - 0.5) * 6, -85, 85);
+    const seed = CASE_STUDY_INDEX[index % CASE_STUDY_INDEX.length];
+    const year = clamp(Math.round(seed.anchor + (random() - 0.5) * 120), STRESS_MIN_YEAR, STRESS_MAX_YEAR);
+    const lon = clamp(seed.lon + (random() - 0.5) * 8, -179.9, 179.9);
+    const lat = clamp(seed.lat + (random() - 0.5) * 6, -85, 85);
     events.push({
       id: `stress-${index + 1}`,
       label: `Synthetic stress event ${index + 1}`,

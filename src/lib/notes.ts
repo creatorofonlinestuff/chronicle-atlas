@@ -1,6 +1,6 @@
 import type { Metrics, Scenario } from '../data/types';
 import type { DiplomacyResult } from '../sim/diplomacy';
-import { pageRank } from '../sim/modelsCliodynamics';
+import { pageRank } from './linearAlgebra';
 import { ResilientStore } from './resilientStorage';
 
 export interface ChronicleNote {

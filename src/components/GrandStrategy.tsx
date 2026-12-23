@@ -35,15 +35,15 @@ import {
   hubLabel,
   supplyInterdictionReport,
   supplyProblemFromScenario,
-  type SupplyReport,
+  supplyReport,
 } from '../sim/supplyTransport';
+import { eraCampaignForScenario, eraSupplyOptions } from '../sim/eraCampaigns';
 import {
   BARGAINING_EQUATIONS,
   bargainingLeverage,
   defaultTreatyTerms,
   solveDiplomacyBargaining,
 } from '../sim/diplomacyBargaining';
-import { eraCampaignForScenario } from '../sim/eraCampaigns';
 import { mctsCommand, type CommanderReport } from '../sim/gameTheoryAi';
 import {
   IS_MCTS_EQUATIONS,
@@ -82,7 +82,6 @@ const LEVER_ICON: Record<PolicyLever, LucideIcon> = {
 interface GrandStrategyProps {
   scenario: Scenario;
   state: StrategyState;
-  supply: SupplyReport;
   recon: ReconSession;
   fog: ParticleReadout;
   onRecon: (action: ReconActionId) => void;
@@ -99,7 +98,6 @@ const signed = (value: number, digits = 2) => `${value > 0 ? '+' : ''}${value.to
 export function GrandStrategy({
   scenario,
   state,
-  supply,
   recon,
   fog,
   onRecon,
@@ -108,6 +106,12 @@ export function GrandStrategy({
   onReset,
   onClose,
 }: GrandStrategyProps) {
+  // Supply is only needed inside this sheet, so the transport engine and era
+  // options load with it rather than in the initial shell.
+  const supply = useMemo(() => {
+    const era = eraCampaignForScenario(scenario.id);
+    return supplyReport(scenario, era ? eraSupplyOptions(era) : {});
+  }, [scenario]);
   const [pending, setPending] = useState<PolicyLever | null>(null);
   const [lambda, setLambda] = useState(2.4);
   const [report, setReport] = useState<CommanderReport | null>(null);

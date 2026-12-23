@@ -1,6 +1,17 @@
-import type { Scenario } from '../data/types';
-import { SHOCK_META, SHOCK_TYPES, shockTargetName, type Shock, type ShockType } from '../lib/shocks';
-import { fmtModel } from '../sim/modelIndex';
+import { useMemo } from 'react';
+import type { DecisionChoice, Gauge, Scenario, SimState } from '../data/types';
+import type { Monsoon } from '../sim/econ';
+import {
+  SHOCK_META,
+  SHOCK_TYPES,
+  applyShocks,
+  createShock,
+  shockTargetName,
+  type Shock,
+  type ShockType,
+} from '../lib/shocks';
+import { MODEL_BY_ID_ALL, evaluateAllModels, fmtModel } from '../sim/modelIndex';
+import { simulate } from '../sim/econ';
 import { MathInspector } from './MathInspector';
 
 export interface ShockPreviewRow {
@@ -27,7 +38,13 @@ interface ShockPanelProps {
   year: number;
   active: Shock[];
   selectedType: ShockType | null;
-  preview: ShockPreviewRow[];
+  simScenario: Scenario;
+  sim: SimState;
+  ghostSim: SimState | null;
+  path: DecisionChoice[];
+  monsoon: Monsoon;
+  dams: string[];
+  gauge: Gauge | 'auto';
   onSelectType: (type: ShockType) => void;
   onInject: () => void;
   onRemove: (id: string) => void;
@@ -36,6 +53,66 @@ interface ShockPanelProps {
 }
 
 export function ShockPanel(props: ShockPanelProps) {
+  // Previewing the perturbation needs the 34-model registry; keeping it here
+  // (inside the lazy shock panel) keeps that registry out of the initial shell.
+  const preview = useMemo<ShockPreviewRow[]>(() => {
+    if (!props.selectedType) return [];
+    const candidate = createShock(props.selectedType, props.target.kind, props.target.id);
+    const draftScenario = applyShocks(props.scenario, [...props.active, candidate]);
+    const draftSim = simulate(draftScenario, props.year, props.path, {
+      monsoon: props.monsoon,
+      dams: props.dams,
+      gauge: props.gauge,
+    });
+    const baseModels = evaluateAllModels({
+      scenario: props.simScenario,
+      year: props.year,
+      sim: props.sim,
+      ghost: props.ghostSim ?? props.sim,
+      path: props.path,
+      monsoon: props.monsoon,
+      dams: props.dams,
+      gauge: props.gauge,
+    });
+    const draftModels = evaluateAllModels({
+      scenario: draftScenario,
+      year: props.year,
+      sim: draftSim,
+      ghost: props.ghostSim ?? props.sim,
+      path: props.path,
+      monsoon: props.monsoon,
+      dams: props.dams,
+      gauge: props.gauge,
+    });
+    return baseModels
+      .map((model, index) => {
+        const draft = draftModels[index];
+        const scale = (Math.abs(model.value) + Math.abs(draft.value)) / 2;
+        const delta = Math.abs(draft.value - model.value) / Math.max(1e-9, scale);
+        return {
+          id: model.id,
+          name: MODEL_BY_ID_ALL[model.id]?.short ?? model.id,
+          before: model.value,
+          after: draft.value,
+          delta,
+        };
+      })
+      .sort((a, b) => b.delta - a.delta)
+      .slice(0, 5);
+  }, [
+    props.selectedType,
+    props.target,
+    props.scenario,
+    props.active,
+    props.year,
+    props.path,
+    props.monsoon,
+    props.dams,
+    props.gauge,
+    props.simScenario,
+    props.sim,
+    props.ghostSim,
+  ]);
   const targetName = shockTargetName(props.scenario, {
     id: 'preview',
     type: props.selectedType ?? 'monsoon-failure',
@@ -80,11 +157,11 @@ export function ShockPanel(props: ShockPanelProps) {
       {props.selectedType && (
         <section className="shock-preview" aria-label="Impact preview">
           <h3 className="mini-title">Top 5 impacted models</h3>
-          {props.preview.length === 0 ? (
+          {preview.length === 0 ? (
             <p className="muted small">Evaluating the perturbation…</p>
           ) : (
             <ul className="preview-list">
-              {props.preview.map((row) => (
+              {preview.map((row) => (
                 <li key={row.id}>
                   <span className="preview-name">
                     {row.name}

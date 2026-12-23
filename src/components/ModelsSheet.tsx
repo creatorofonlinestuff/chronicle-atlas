@@ -1,6 +1,8 @@
 import { useMemo, useState } from 'react';
 import { Compass, SearchX } from 'lucide-react';
-import { ALL_MODELS, MODEL_BY_ID_ALL, type ModelResult } from '../sim/modelIndex';
+import { ALL_MODELS, MODEL_BY_ID_ALL, evaluateAllModels, type ModelResult } from '../sim/modelIndex';
+import type { DecisionChoice, Gauge, Scenario, SimState } from '../data/types';
+import type { Monsoon } from '../sim/econ';
 import { Badge } from './ui/badge';
 import {
   Command,
@@ -18,8 +20,14 @@ import { Separator } from './ui/separator';
 interface ModelsSheetProps {
   open: boolean;
   onClose: () => void;
-  models: ModelResult[];
   year: number;
+  scenario: Scenario;
+  sim: SimState;
+  ghostSim: SimState | null;
+  path: DecisionChoice[];
+  monsoon: Monsoon;
+  dams: string[];
+  gauge: Gauge | 'auto';
 }
 
 type GroupFilter = 'all' | 'Go' | 'Python' | 'TypeScript';
@@ -31,10 +39,26 @@ const GROUPS: { id: GroupFilter; label: string }[] = [
   { id: 'TypeScript', label: 'TypeScript' },
 ];
 
-export function ModelsSheet({ open, onClose, models, year }: ModelsSheetProps) {
+export function ModelsSheet({ open, onClose, year, scenario, sim, ghostSim, path, monsoon, dams, gauge }: ModelsSheetProps) {
   const [query, setQuery] = useState('');
   const [group, setGroup] = useState<GroupFilter>('all');
   const [selectedId, setSelectedId] = useState<string | null>(null);
+
+  // The 34-model registry is only evaluated while this sheet is mounted.
+  const models: ModelResult[] = useMemo(
+    () =>
+      evaluateAllModels({
+        scenario,
+        year,
+        sim,
+        ghost: ghostSim ?? sim,
+        path,
+        monsoon,
+        dams,
+        gauge,
+      }),
+    [scenario, year, sim, ghostSim, path, monsoon, dams, gauge],
+  );
 
   const registry = useMemo(() => [...ALL_MODELS].sort((a, b) => a.number - b.number), []);
   const filtered = useMemo(() => {

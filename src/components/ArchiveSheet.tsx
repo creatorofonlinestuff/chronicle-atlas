@@ -2,16 +2,17 @@ import type { Metrics, Scenario } from '../data/types';
 import type { ArchivalSource } from '../data/sources';
 import type { DiplomacyResult } from '../sim/diplomacy';
 import type { ChronicleNote } from '../lib/notes';
-import type { GazetteerHub } from '../lib/topicStudio';
-import { FileText, Globe2, NotebookPen, ScrollText } from 'lucide-react';
+import { FileText, Globe2, NotebookPen, ScrollText, Database } from 'lucide-react';
 import { FileAnalyzer } from './FileAnalyzer';
 import { NotesDrawer } from './NotesDrawer';
 import { SourceDrawer } from './SourceDrawer';
 import { TopicStudio } from './TopicStudio';
+import { WORLD_GAZETTEER } from '../lib/topicStudio';
+import { DataAttribution } from './DataAttribution';
 import { Sheet, SheetContent } from './ui/sheet';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from './ui/tabs';
 
-export type ArchiveTab = 'files' | 'notes' | 'topics' | 'sources';
+export type ArchiveTab = 'files' | 'notes' | 'topics' | 'sources' | 'data';
 
 interface ArchiveSheetProps {
   open: boolean;
@@ -25,7 +26,6 @@ interface ArchiveSheetProps {
   metrics: Metrics;
   recorded?: Metrics;
   diplomacy: DiplomacyResult;
-  gazetteer: GazetteerHub[];
   saved: Scenario[];
   onSaveScenario: (scenario: Scenario) => void;
   onDeleteScenario: (id: string) => void;
@@ -58,6 +58,9 @@ export function ArchiveSheet(props: ArchiveSheetProps) {
             <TabsTrigger value="sources">
               <ScrollText size={12} strokeWidth={1.7} aria-hidden /> Sources
             </TabsTrigger>
+            <TabsTrigger value="data">
+              <Database size={12} strokeWidth={1.7} aria-hidden /> Data
+            </TabsTrigger>
           </TabsList>
           <TabsContent value="files">
             <FileAnalyzer
@@ -85,7 +88,7 @@ export function ArchiveSheet(props: ArchiveSheetProps) {
           <TabsContent value="topics">
             <TopicStudio
               embedded
-              gazetteer={props.gazetteer}
+              gazetteer={WORLD_GAZETTEER}
               saved={props.saved}
               onSave={props.onSaveScenario}
               onDelete={props.onDeleteScenario}
@@ -103,6 +106,9 @@ export function ArchiveSheet(props: ArchiveSheetProps) {
               onFuseIntel={props.onFuseIntel}
               onClose={props.onClose}
             />
+          </TabsContent>
+          <TabsContent value="data">
+            <DataAttribution />
           </TabsContent>
         </Tabs>
       </SheetContent>

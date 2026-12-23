@@ -1,6 +1,7 @@
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeftRight, Compass, Cpu, Globe2, Layers3, MapPin, Milestone, MousePointerClick, Timer } from 'lucide-react';
 import type { CaseStudy, CaseStudyTheme } from '../data/caseStudies';
+import { CASE_STUDIES } from '../data/caseStudiesData';
 import {
   CASE_STUDY_ERAS,
   CASE_STUDY_THEME_ORDER,
@@ -32,7 +33,6 @@ export interface BoundaryStatus {
 
 interface CaseStudiesSheetProps {
   open: boolean;
-  studies: CaseStudy[];
   year: number;
   theme: CaseStudyTheme | 'all';
   selectedId: string | null;
@@ -151,6 +151,8 @@ const CaseRegister = memo(function CaseRegister({
 });
 
 export function CaseStudiesSheet(props: CaseStudiesSheetProps) {
+  // The full 38 KB case corpus lives with this lazy studio, not in the shell.
+  const studies = CASE_STUDIES;
   const [precision, setPrecision] = useState<'year' | 'decade'>('year');
   const [compareOpen, setCompareOpen] = useState(Boolean(props.comparePair));
   const cursorRef = useRef<HTMLSpanElement | null>(null);
@@ -161,18 +163,18 @@ export function CaseStudiesSheet(props: CaseStudiesSheetProps) {
   latestYear.current = props.year;
   const onYearRef = useRef(props.onYear);
   onYearRef.current = props.onYear;
-  const lanes = useMemo(() => assignLanes(props.studies, props.wasmTimeline), [props.studies, props.wasmTimeline]);
-  const selected = props.selectedId ? props.studies.find((study) => study.id === props.selectedId) ?? null : null;
-  const visible = useMemo(() => studiesForTheme(props.studies, props.theme), [props.studies, props.theme]);
+  const lanes = useMemo(() => assignLanes(studies, props.wasmTimeline), [studies, props.wasmTimeline]);
+  const selected = props.selectedId ? studies.find((study) => study.id === props.selectedId) ?? null : null;
+  const visible = useMemo(() => studiesForTheme(studies, props.theme), [studies, props.theme]);
   const activeStudies = useMemo(() => {
     const indices = intervalsInRange(
-      props.studies.map((study) => study.span.start),
-      props.studies.map((study) => study.span.end),
+      studies.map((study) => study.span.start),
+      studies.map((study) => study.span.end),
       props.year,
       props.wasmTimeline,
     );
-    return indices.map((index) => props.studies[index]).filter((study): study is CaseStudy => Boolean(study));
-  }, [props.studies, props.year, props.wasmTimeline]);
+    return indices.map((index) => studies[index]).filter((study): study is CaseStudy => Boolean(study));
+  }, [studies, props.year, props.wasmTimeline]);
   const engine = engineFor(props.wasmTimeline);
   const stressIndex = useMemo(
     () =>
@@ -274,7 +276,7 @@ export function CaseStudiesSheet(props: CaseStudiesSheetProps) {
             </button>
             {CASE_STUDY_THEME_ORDER.map((theme) => {
               const meta = THEME_META[theme];
-              const count = props.studies.filter((study) => study.themes.includes(theme)).length;
+              const count = studies.filter((study) => study.themes.includes(theme)).length;
               return (
                 <button
                   key={theme}
@@ -354,7 +356,7 @@ export function CaseStudiesSheet(props: CaseStudiesSheetProps) {
               {[0, 1, 2].map((lane) => (
                 <span key={lane} className="case-timeline-lane" />
               ))}
-              {props.studies.map((study) => {
+              {studies.map((study) => {
                 const left = ((study.span.anchor - MIN_YEAR) / (MAX_YEAR - MIN_YEAR)) * 100;
                 const lane = lanes.get(study.id) ?? 0;
                 const dimmed = props.theme !== 'all' && !study.themes.includes(props.theme);
@@ -429,7 +431,7 @@ export function CaseStudiesSheet(props: CaseStudiesSheetProps) {
           <div className="case-detail-pane">
             {compareOpen ? (
               <CaseComparison
-                studies={props.studies}
+                studies={studies}
                 initialA={props.comparePair?.[0] ?? selected?.id ?? 'plassey'}
                 initialB={
                   props.comparePair?.[1] ??
@@ -449,12 +451,12 @@ export function CaseStudiesSheet(props: CaseStudiesSheetProps) {
             ) : selected ? (
               <CaseStudyAnalysis
                 study={selected}
-                studies={props.studies}
+                studies={studies}
                 dossier={props.dossier}
                 dossierLoading={props.dossierLoading}
                 onFetchDossier={props.onFetchDossier}
                 onOpenStudy={(id) => {
-                  const next = props.studies.find((study) => study.id === id);
+                  const next = studies.find((study) => study.id === id);
                   if (next) {
                     props.onSelect(id);
                     props.onYear(next.span.anchor);
@@ -492,7 +494,7 @@ export function CaseStudiesSheet(props: CaseStudiesSheetProps) {
                 <div className="case-empty-featured">
                   <p className="kicker">Start with</p>
                   {['indus-urbanism', 'muziris-trade', 'plassey', 'partition-1947'].map((id) => {
-                    const study = props.studies.find((entry) => entry.id === id);
+                    const study = studies.find((entry) => entry.id === id);
                     if (!study) return null;
                     return (
                       <button key={id} type="button" className="case-featured-link" onClick={() => props.onSelect(id)}>

@@ -1,7 +1,9 @@
+import { useMemo } from 'react';
 import { GitBranch, Hourglass, Landmark, Newspaper, TrendingUp } from 'lucide-react';
-import type { DecisionChoice, EventPin, Scenario } from '../data/types';
-import type { ReplayDiagnostics } from '../sim/replay';
-import { eraFrictionLabel, eraTensorLabel, type EraCampaign } from '../sim/eraCampaigns';
+import type { DecisionChoice, EventPin, Gauge, Scenario } from '../data/types';
+import type { Monsoon } from '../sim/econ';
+import { replayDiagnostics } from '../sim/replay';
+import { eraFrictionLabel, eraTensorLabel, ERA_CAMPAIGNS, eraCampaignForScenario } from '../sim/eraCampaigns';
 import { TimelineScrubber } from './TimelineScrubber';
 import { Badge } from './ui/badge';
 import { Sheet, SheetContent } from './ui/sheet';
@@ -13,10 +15,10 @@ interface EraSheetProps {
   playing: boolean;
   speed: number;
   choices: DecisionChoice[];
-  diagnostics: ReplayDiagnostics;
-  eras: EraCampaign[];
-  activeEraId: string | null;
-  onEnterEra: (id: string) => void;
+  monsoon: Monsoon;
+  dams: string[];
+  gauge: Gauge | 'auto';
+  onEnterCampaign: (scenarioId: string) => void;
   onYear: (year: number) => void;
   onTogglePlay: () => void;
   onSpeed: (speed: number) => void;
@@ -29,6 +31,18 @@ interface EraSheetProps {
 }
 
 export function EraSheet(props: EraSheetProps) {
+  const eras = ERA_CAMPAIGNS;
+  const activeEraId = eraCampaignForScenario(props.scenario.id)?.id ?? null;
+  const diagnostics = useMemo(
+    () =>
+      replayDiagnostics(
+        props.scenario,
+        props.choices,
+        { monsoon: props.monsoon, dams: props.dams, gauge: props.gauge },
+        10,
+      ),
+    [props.scenario, props.choices, props.monsoon, props.dams, props.gauge],
+  );
   return (
     <Sheet open={props.open} onOpenChange={(next) => { if (!next) props.onClose(); }}>
       <SheetContent
@@ -44,7 +58,7 @@ export function EraSheet(props: EraSheetProps) {
           playing={props.playing}
           speed={props.speed}
           choices={props.choices}
-          diagnostics={props.diagnostics}
+          diagnostics={diagnostics}
           onYear={props.onYear}
           onTogglePlay={props.onTogglePlay}
           onSpeed={props.onSpeed}
@@ -68,10 +82,10 @@ export function EraSheet(props: EraSheetProps) {
           <Landmark size={11} strokeWidth={1.8} aria-hidden /> Multi-era campaigns
         </h3>
         <div className="era-campaigns">
-          {props.eras.map((campaign) => (
+          {eras.map((campaign) => (
             <article
               key={campaign.id}
-              className={`era-campaign ${campaign.id === props.activeEraId ? 'active' : ''}`}
+              className={`era-campaign ${campaign.id === activeEraId ? 'active' : ''}`}
             >
               <header className="era-campaign-head">
                 <span className="kicker">{campaign.era}</span>
@@ -85,8 +99,8 @@ export function EraSheet(props: EraSheetProps) {
               <code className="era-campaign-friction">
                 {eraFrictionLabel(campaign)} · {eraTensorLabel(campaign)}
               </code>
-              <button type="button" className="secondary-button" onClick={() => props.onEnterEra(campaign.id)}>
-                {campaign.id === props.activeEraId ? 'Return to campaign' : 'Enter campaign'}
+              <button type="button" className="secondary-button" onClick={() => props.onEnterCampaign(campaign.scenarioId)}>
+                {campaign.id === activeEraId ? 'Return to campaign' : 'Enter campaign'}
               </button>
             </article>
           ))}

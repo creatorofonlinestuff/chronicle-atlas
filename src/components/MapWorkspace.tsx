@@ -1,14 +1,18 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import * as maplibregl from 'maplibre-gl';
 import type { Map as MLMap, Marker } from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
-import type { Corridor, Decision, DecisionChoice, Hub, Scenario, SimState } from '../data/types';
+import type { Corridor, Decision, DecisionChoice, Gauge, Hub, Scenario, SimState } from '../data/types';
 import { pointAlongLine } from '../lib/geo';
 import { ARCHIVAL_STYLE } from '../map/style';
 import type { EntropyCell } from '../sim/particleFilter';
 import type { IsochroneBand } from '../sim/replay';
+import { epidemicFront, isochronesNow } from '../sim/replay';
+import type { Monsoon } from '../sim/econ';
 import { type ConfidenceEllipse } from '../sim/reconKalman';
 import type { SupplyFlow } from '../sim/supplyTransport';
+import { supplyReport } from '../sim/supplyTransport';
+import { eraCampaignForScenario, eraSupplyOptions } from '../sim/eraCampaigns';
 import type { BoundaryCollection } from '../lib/historicalBoundaries';
 import type { HistoricalPlace } from '../lib/historicalPlaces';
 import { bboxForHubs, voronoiGeoJSON, weightedVoronoi } from '../sim/voronoi';
@@ -57,10 +61,11 @@ interface MapWorkspaceProps {
   playing?: boolean;
   speed?: number;
   overlays?: MapOverlays;
-  epidemic?: { hubId: string; intensity: number }[];
-  isochrones?: IsochroneBand[] | null;
-  /** Optimal-transport supply volumes, routed per corridor. */
-  supplyFlows?: SupplyFlow[];
+  monsoon?: Monsoon;
+  dams?: string[];
+  gauge?: Gauge | 'auto';
+  /** Shock-adjusted scenario for model overlays; defaults to `scenario`. */
+  modelScenario?: Scenario;
   /** Kalman reconnaissance confidence ellipse in lon/lat. */
   reconEllipse?: ConfidenceEllipse | null;
   /** Shannon entropy cells from the SIR particle filter. */
@@ -157,6 +162,41 @@ export function MapWorkspace(props: MapWorkspaceProps) {
   callbacks.current.scenario = scenario;
   const initialCamera = useRef(props.initialCamera);
   const lastScenario = useRef(scenario.id);
+  // Supply routing is a map-overlay concern; computing it here keeps the
+  // transport engine and era options out of the initial shell.
+  const supplyFlows: SupplyFlow[] = useMemo(() => {
+    const era = eraCampaignForScenario(scenario.id);
+    return supplyReport(scenario, era ? eraSupplyOptions(era) : {}).flows;
+  }, [scenario]);
+  // Epidemic and isochrone overlays are model-driven; compute them here so the
+  // replay/model chain stays out of the initial shell.
+  const modelScenario = props.modelScenario ?? scenario;
+  const monsoon = props.monsoon ?? 'normal';
+  const dams = props.dams ?? [];
+  const gauge = props.gauge ?? 'auto';
+  const epidemic = useMemo(
+    () => (overlays.epidemic ? epidemicFront(modelScenario, sim) : []),
+    [overlays.epidemic, modelScenario, sim],
+  );
+  const isochrones: IsochroneBand[] | null = useMemo(
+    () =>
+      overlays.isochrones
+        ? isochronesNow(
+            {
+              scenario: modelScenario,
+              year,
+              sim,
+              ghost: ghostSim ?? sim,
+              path: pathChoices,
+              monsoon,
+              dams,
+              gauge,
+            },
+            80,
+          )
+        : null,
+    [overlays.isochrones, modelScenario, year, sim, ghostSim, pathChoices, monsoon, dams, gauge],
+  );
 
   useEffect(() => {
     if (!containerRef.current) return;
@@ -392,18 +432,18 @@ export function MapWorkspace(props: MapWorkspaceProps) {
   useEffect(() => {
     const map = refs.current.map;
     if (!map || !refs.current.loaded) return;
-    const features = overlays.epidemic ? epidemicFrontFeatures(scenario.hubs, props.epidemic ?? []) : { type: 'FeatureCollection' as const, features: [] };
+    const features = overlays.epidemic ? epidemicFrontFeatures(scenario.hubs, epidemic) : { type: 'FeatureCollection' as const, features: [] };
     setSourceData(map, 'epidemic-front', features);
-  }, [scenario, props.epidemic, overlays.epidemic, mapReady]);
+  }, [scenario, epidemic, overlays.epidemic, mapReady]);
 
   useEffect(() => {
     const map = refs.current.map;
     if (!map || !refs.current.loaded) return;
     const features = overlays.isochrones
-      ? isochroneFeatures(props.isochrones ?? [])
+      ? isochroneFeatures(isochrones ?? [])
       : { type: 'FeatureCollection' as const, features: [] };
     setSourceData(map, 'isochrones', features);
-  }, [props.isochrones, overlays.isochrones, mapReady]);
+  }, [isochrones, overlays.isochrones, mapReady]);
 
   useEffect(() => {
     const map = refs.current.map;
@@ -411,9 +451,9 @@ export function MapWorkspace(props: MapWorkspaceProps) {
     const features =
       overlays.supply === false
         ? { type: 'FeatureCollection' as const, features: [] }
-        : supplyFlowFeatures(scenario.hubs, props.supplyFlows ?? []);
+        : supplyFlowFeatures(scenario.hubs, supplyFlows);
     setSourceData(map, 'supply-flows', features);
-  }, [scenario, props.supplyFlows, overlays.supply, mapReady]);
+  }, [scenario, supplyFlows, overlays.supply, mapReady]);
 
   useEffect(() => {
     const map = refs.current.map;

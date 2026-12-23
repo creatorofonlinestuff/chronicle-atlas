@@ -541,32 +541,6 @@ export function lotkaVolterra(p: {
 }
 
 // ---------- 20 · PageRank / random walk with restart ----------
-
-export function pageRank(
-  weights: number[][],
-  damping = 0.85,
-  restart?: number[],
-  iterations = 200,
-  tolerance = 1e-12,
-): number[] {
-  const n = weights.length;
-  if (n === 0) return [];
-  const base = restart ? normalize(restart) : new Array<number>(n).fill(1 / n);
-  const outgoing = weights.map((row) => row.reduce((s, w) => s + Math.max(0, w), 0));
-  let rank = [...base];
-  for (let iteration = 0; iteration < iterations; iteration++) {
-    const next = rank.map((_, i) => {
-      let inflow = 0;
-      for (let j = 0; j < n; j++) {
-        const rj = rank[j];
-        if (outgoing[j] > 0) inflow += (rj * Math.max(0, weights[j][i])) / outgoing[j];
-        else inflow += rj * base[i];
-      }
-      return (1 - damping) * base[i] + damping * inflow;
-    });
-    const delta = next.reduce((s, x, i) => s + Math.abs(x - rank[i]), 0);
-    rank = next;
-    if (delta < tolerance) break;
-  }
-  return normalize(rank);
-}
+// Implemented in src/lib/linearAlgebra.ts so the note graph can use it without
+// importing the whole model registry; re-exported here for the model suite.
+export { pageRank } from '../lib/linearAlgebra';
