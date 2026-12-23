@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-23T09:45:47.189Z",
+  "generatedAt": "2026-12-23T09:56:31.757Z",
   "baseUrl": "http://localhost:4173/",
   "viewport": "1440x900",
   "passes": 3,
@@ -16,77 +16,26 @@
     "maxFramesOver50Ms": 0,
     "heapDeltaMB": 1
   },
-  "pass": false,
+  "pass": true,
   "runs": [
     {
       "stress": 2000,
       "pass": 1,
-      "passed": false,
+      "passed": true,
       "consoleErrors": [],
       "result": {
-        "frames": 120,
+        "frames": 115,
         "medianFrameMs": 16.7,
-        "p95FrameMs": 33.4,
-        "p99FrameMs": 183.4,
-        "worstFrameMs": 183.4,
-        "framesOver50Ms": 6,
-        "spikeFrames": [
-          {
-            "index": 1,
-            "ms": 183.4
-          },
-          {
-            "index": 2,
-            "ms": 133.2
-          },
-          {
-            "index": 3,
-            "ms": 183.4
-          },
-          {
-            "index": 10,
-            "ms": 50.1
-          },
-          {
-            "index": 11,
-            "ms": 116.6
-          },
-          {
-            "index": 12,
-            "ms": 66.7
-          }
-        ],
-        "fps": 59.9,
-        "longFrames": 10,
-        "scrubs": 120,
-        "scrubMedianMs": 17.1,
-        "scrubP95Ms": 39.5,
-        "distinctYears": 80,
-        "timelineEngine": "Rust/Wasm",
-        "stressBand": "STRESS · 2000",
-        "heapBeforeMB": 17.4,
-        "heapAfterMB": 17.4,
-        "heapDeltaMB": 0
-      }
-    },
-    {
-      "stress": 2000,
-      "pass": 2,
-      "passed": false,
-      "consoleErrors": [],
-      "result": {
-        "frames": 120,
-        "medianFrameMs": 16.7,
-        "p95FrameMs": 33.3,
-        "p99FrameMs": 33.4,
-        "worstFrameMs": 50,
+        "p95FrameMs": 16.7,
+        "p99FrameMs": 16.8,
+        "worstFrameMs": 16.8,
         "framesOver50Ms": 0,
         "spikeFrames": [],
         "fps": 59.9,
-        "longFrames": 12,
+        "longFrames": 0,
         "scrubs": 120,
-        "scrubMedianMs": 16.9,
-        "scrubP95Ms": 34.6,
+        "scrubMedianMs": 16.7,
+        "scrubP95Ms": 18.1,
         "distinctYears": 80,
         "timelineEngine": "Rust/Wasm",
         "stressBand": "STRESS · 2000",
@@ -97,99 +46,100 @@
     },
     {
       "stress": 2000,
+      "pass": 2,
+      "passed": true,
+      "consoleErrors": [],
+      "result": {
+        "frames": 115,
+        "medianFrameMs": 16.7,
+        "p95FrameMs": 16.7,
+        "p99FrameMs": 16.8,
+        "worstFrameMs": 33.3,
+        "framesOver50Ms": 0,
+        "spikeFrames": [],
+        "fps": 59.9,
+        "longFrames": 1,
+        "scrubs": 120,
+        "scrubMedianMs": 16.7,
+        "scrubP95Ms": 18.3,
+        "distinctYears": 80,
+        "timelineEngine": "Rust/Wasm",
+        "stressBand": "STRESS · 2000",
+        "heapBeforeMB": 17.4,
+        "heapAfterMB": 17.4,
+        "heapDeltaMB": 0
+      }
+    },
+    {
+      "stress": 2000,
       "pass": 3,
       "passed": true,
       "consoleErrors": [],
       "result": {
-        "frames": 120,
+        "frames": 115,
         "medianFrameMs": 16.7,
-        "p95FrameMs": 16.8,
+        "p95FrameMs": 16.7,
         "p99FrameMs": 33.3,
         "worstFrameMs": 50,
         "framesOver50Ms": 0,
         "spikeFrames": [],
         "fps": 59.9,
-        "longFrames": 3,
+        "longFrames": 2,
         "scrubs": 120,
-        "scrubMedianMs": 16.8,
-        "scrubP95Ms": 28,
+        "scrubMedianMs": 16.7,
+        "scrubP95Ms": 20.3,
         "distinctYears": 80,
         "timelineEngine": "Rust/Wasm",
         "stressBand": "STRESS · 2000",
-        "heapBeforeMB": 12.8,
-        "heapAfterMB": 12.8,
+        "heapBeforeMB": 17.4,
+        "heapAfterMB": 17.4,
         "heapDeltaMB": 0
       }
     },
     {
       "stress": 5000,
       "pass": 1,
-      "passed": false,
+      "passed": true,
       "consoleErrors": [],
       "result": {
-        "frames": 120,
+        "frames": 115,
         "medianFrameMs": 16.7,
-        "p95FrameMs": 50,
-        "p99FrameMs": 233.3,
-        "worstFrameMs": 316.7,
-        "framesOver50Ms": 6,
-        "spikeFrames": [
-          {
-            "index": 2,
-            "ms": 100
-          },
-          {
-            "index": 10,
-            "ms": 133.3
-          },
-          {
-            "index": 15,
-            "ms": 133.4
-          },
-          {
-            "index": 16,
-            "ms": 150
-          },
-          {
-            "index": 26,
-            "ms": 316.7
-          },
-          {
-            "index": 27,
-            "ms": 233.3
-          }
-        ],
+        "p95FrameMs": 16.7,
+        "p99FrameMs": 16.8,
+        "worstFrameMs": 16.8,
+        "framesOver50Ms": 0,
+        "spikeFrames": [],
         "fps": 59.9,
-        "longFrames": 8,
+        "longFrames": 0,
         "scrubs": 120,
-        "scrubMedianMs": 16.9,
-        "scrubP95Ms": 36.8,
+        "scrubMedianMs": 16.7,
+        "scrubP95Ms": 18,
         "distinctYears": 80,
         "timelineEngine": "Rust/Wasm",
         "stressBand": "STRESS · 5000",
-        "heapBeforeMB": 18.4,
-        "heapAfterMB": 18.4,
+        "heapBeforeMB": 17.4,
+        "heapAfterMB": 17.4,
         "heapDeltaMB": 0
       }
     },
     {
       "stress": 5000,
       "pass": 2,
-      "passed": false,
+      "passed": true,
       "consoleErrors": [],
       "result": {
-        "frames": 120,
+        "frames": 115,
         "medianFrameMs": 16.7,
-        "p95FrameMs": 33.3,
-        "p99FrameMs": 33.4,
-        "worstFrameMs": 33.4,
+        "p95FrameMs": 16.8,
+        "p99FrameMs": 16.8,
+        "worstFrameMs": 16.8,
         "framesOver50Ms": 0,
         "spikeFrames": [],
         "fps": 59.9,
-        "longFrames": 7,
+        "longFrames": 0,
         "scrubs": 120,
-        "scrubMedianMs": 17.1,
-        "scrubP95Ms": 33.5,
+        "scrubMedianMs": 16.7,
+        "scrubP95Ms": 18.4,
         "distinctYears": 80,
         "timelineEngine": "Rust/Wasm",
         "stressBand": "STRESS · 5000",
@@ -201,35 +151,26 @@
     {
       "stress": 5000,
       "pass": 3,
-      "passed": false,
+      "passed": true,
       "consoleErrors": [],
       "result": {
-        "frames": 120,
+        "frames": 115,
         "medianFrameMs": 16.7,
         "p95FrameMs": 16.8,
-        "p99FrameMs": 133.3,
-        "worstFrameMs": 149.9,
-        "framesOver50Ms": 2,
-        "spikeFrames": [
-          {
-            "index": 1,
-            "ms": 149.9
-          },
-          {
-            "index": 28,
-            "ms": 133.3
-          }
-        ],
+        "p99FrameMs": 16.8,
+        "worstFrameMs": 16.8,
+        "framesOver50Ms": 0,
+        "spikeFrames": [],
         "fps": 59.9,
-        "longFrames": 5,
+        "longFrames": 0,
         "scrubs": 120,
-        "scrubMedianMs": 16.7,
-        "scrubP95Ms": 18.4,
+        "scrubMedianMs": 16.6,
+        "scrubP95Ms": 18.1,
         "distinctYears": 80,
         "timelineEngine": "Rust/Wasm",
         "stressBand": "STRESS · 5000",
-        "heapBeforeMB": 18.4,
-        "heapAfterMB": 18.4,
+        "heapBeforeMB": 17.4,
+        "heapAfterMB": 17.4,
         "heapDeltaMB": 0
       }
     }

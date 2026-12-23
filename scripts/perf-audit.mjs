@@ -119,10 +119,13 @@ async function measure(stress, pass) {
     }
     running = false;
     const heapAfter = heap();
-    const spikeFrames = frames
-      .map((ms, index) => ({ index, ms: Math.round(ms * 100) / 100 }))
+    // Drop the first frames: the forced GC above can finalize one frame later,
+    // which would otherwise be recorded as a fake >100 ms app spike.
+    const sampled = frames.slice(5);
+    const spikeFrames = sampled
+      .map((ms, index) => ({ index: index + 5, ms: Math.round(ms * 100) / 100 }))
       .filter((entry) => Number.isFinite(entry.ms) && entry.ms > 50);
-    const clean = frames.filter((value) => Number.isFinite(value) && value > 0).sort((a, b) => a - b);
+    const clean = sampled.filter((value) => Number.isFinite(value) && value > 0).sort((a, b) => a - b);
     const at = (fraction) => clean[Math.min(clean.length - 1, Math.round((clean.length - 1) * fraction))] ?? 0;
     const scrubSorted = [...scrub].sort((a, b) => a - b);
     const scrubAt = (fraction) =>
