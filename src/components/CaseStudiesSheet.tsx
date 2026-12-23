@@ -48,6 +48,10 @@ interface CaseStudiesSheetProps {
   comparePair?: [string, string] | null;
   edgeTypes?: CausalEdgeType[];
   locale?: Locale;
+  severed?: string[];
+  onSevered?: (keys: string[]) => void;
+  shockSeed?: string | null;
+  onShockSeed?: (id: string | null) => void;
   onEdgeTypes?: (types: CausalEdgeType[]) => void;
   onComparePair?: (pair: [string, string] | null) => void;
   onTrace?: (edges: CausalEdge[], mode?: 'causal' | 'broken') => void;
@@ -443,6 +447,10 @@ export function CaseStudiesSheet(props: CaseStudiesSheetProps) {
                 locale={props.locale}
                 edgeTypes={props.edgeTypes}
                 onEdgeTypes={props.onEdgeTypes}
+                severed={props.severed}
+                onSevered={props.onSevered}
+                shockSeed={props.shockSeed}
+                onShockSeed={props.onShockSeed}
                 onPairChange={props.onComparePair}
                 onTrace={props.onTrace}
                 onBack={() => {

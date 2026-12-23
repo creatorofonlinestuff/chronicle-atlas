@@ -248,6 +248,63 @@ def test_shared_counterfactual_fixture():
     assert edge_criticality(cf["nodes"], cf["edges"], non["from"], non["to"]) == 0
 
 
+def propagate_shockwave(years, edges, seeds, impulse, attenuation):
+    count = len(years)
+    lam = max(0.0, attenuation) if math.isfinite(attenuation) else 0.0
+    impulse = impulse if math.isfinite(impulse) else 1.0
+    best = {}
+    for seed in seeds:
+        if 0 <= seed < count and (seed not in best or impulse > best[seed]["amplitude"]):
+            best[seed] = {"id": seed, "year": years[seed], "amplitude": impulse, "path": [seed]}
+    usable = [edge for edge in edges if 0 <= edge["from"] < count and 0 <= edge["to"] < count]
+    for _ in range(count):
+        changed = False
+        for edge in usable:
+            source = best.get(edge["from"])
+            if source is None:
+                continue
+            from_year, to_year = years[edge["from"]], years[edge["to"]]
+            if to_year < from_year:
+                continue
+            span = max(1.0, elapsed_years(from_year, to_year) or 1.0)
+            weight = edge["weight"] if math.isfinite(edge["weight"]) else 1.0
+            amplitude = source["amplitude"] * weight * math.exp(-lam * span)
+            if not math.isfinite(amplitude) or amplitude <= 1e-9:
+                continue
+            existing = best.get(edge["to"])
+            if existing is not None and existing["amplitude"] >= amplitude - 1e-12:
+                continue
+            best[edge["to"]] = {
+                "id": edge["to"],
+                "year": to_year,
+                "amplitude": amplitude,
+                "path": source["path"] + [edge["to"]],
+            }
+            changed = True
+        if not changed:
+            break
+    return sorted(best.values(), key=lambda item: (item["year"], item["id"]))
+
+
+def test_shared_shockwave_fixture():
+    shock = FIXTURE["shockwave"]
+    nodes = shock["nodes"]
+    years = [node["year"] for node in nodes]
+    index = {node["id"]: position for position, node in enumerate(nodes)}
+    edges = [
+        {"from": index[edge["from"]], "to": index[edge["to"]], "weight": shock["transmission"][edge["type"]]}
+        for edge in shock["edges"]
+    ]
+    seeds = [index[seed] for seed in shock["seeds"]]
+    arrivals = propagate_shockwave(years, edges, seeds, shock["impulse"], shock["attenuation"])
+    by_id = {arrival["id"]: arrival for arrival in arrivals}
+    for expected in shock["expected"]:
+        actual = by_id[index[expected["id"]]]
+        assert abs(actual["amplitude"] - expected["amplitude"]) <= shock["tolerance"]
+        assert actual["year"] == expected["year"]
+        assert actual["path"] == [index[name] for name in expected["path"]]
+
+
 def test_shared_kernel_extensions():
     elapsed = FIXTURE["elapsed_years"]
     for pair, want in zip(elapsed["pairs"], elapsed["expected"]):

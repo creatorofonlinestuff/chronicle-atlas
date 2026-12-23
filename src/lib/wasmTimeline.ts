@@ -140,6 +140,18 @@ export function createZeroCopyTimeline(
     }
   }
   module.build_index?.();
+  // Views over linear memory are stable once the index is built, so they are
+  // created once instead of allocating two typed arrays per scrub.
+  const indicesView = module.indices_view?.() ?? new Uint32Array(0);
+  const lanesView = module.lanes_view?.() ?? new Uint32Array(0);
+  const result = { count: 0, clustered: 0, indices: indicesView, lanes: lanesView };
+  const read = (count: number): ZeroCopyQuery => {
+    result.count = count;
+    result.clustered = module.clustered_count?.() ?? 0;
+    result.indices = indicesView;
+    result.lanes = lanesView;
+    return result;
+  };
   const query = (
     start: number,
     end: number,
@@ -147,25 +159,14 @@ export function createZeroCopyTimeline(
     laneCount = 3,
   ): ZeroCopyQuery => {
     const count = module.query_index?.(start, end, bbox[0], bbox[1], bbox[2], bbox[3], laneCount) ?? 0;
-    return {
-      count,
-      clustered: module.clustered_count?.() ?? 0,
-      indices: module.indices_view?.() ?? new Uint32Array(0),
-      lanes: module.lanes_view?.() ?? new Uint32Array(0),
-    };
+    return read(count);
   };
   return {
     size: events.length,
     query,
     scrub: (year, bbox = [-180, -90, 180, 90], zoom = 0) => {
       if (!module.scrub_frame) return query(year, year, bbox, 3);
-      const count = module.scrub_frame(year, bbox[0], bbox[1], bbox[2], bbox[3], zoom);
-      return {
-        count,
-        clustered: module.clustered_count?.() ?? 0,
-        indices: module.indices_view?.() ?? new Uint32Array(0),
-        lanes: module.lanes_view?.() ?? new Uint32Array(0),
-      };
+      return read(module.scrub_frame(year, bbox[0], bbox[1], bbox[2], bbox[3], zoom));
     },
   };
 }

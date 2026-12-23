@@ -1,5 +1,5 @@
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Columns2, Eye, Layers, Radar, ScrollText, Truck, Waypoints, Zap, Ghost as GhostIcon } from 'lucide-react';
+import { Columns2, Download, Eye, Layers, Radar, ScrollText, Truck, Waypoints, Zap, Ghost as GhostIcon } from 'lucide-react';
 import type { CompareStat } from './components/BranchTreePanel';
 import type { ArchiveTab } from './components/ArchiveSheet';
 import { ArchivalRail, type RailId } from './components/ArchivalRail';
@@ -124,6 +124,9 @@ const DossierDrawer = lazy(() =>
   import('./components/DossierDrawer').then((module) => ({ default: module.DossierDrawer })),
 );
 const EraSheet = lazy(() => import('./components/EraSheet').then((module) => ({ default: module.EraSheet })));
+const ExportDrawer = lazy(() =>
+  import('./components/ExportDrawer').then((module) => ({ default: module.ExportDrawer })),
+);
 const EventDossier = lazy(() =>
   import('./components/EventDossier').then((module) => ({ default: module.EventDossier })),
 );
@@ -228,7 +231,7 @@ export default function App() {
   const [speed, setSpeed] = useState(1);
   const [openDecision, setOpenDecision] = useState<Decision | null>(null);
   const [panel, setPanel] = useState<
-    'scenarios' | 'branches' | 'warroom' | 'models' | 'archive' | 'strategy' | 'era' | 'shocks' | 'builder' | 'cases' | null
+    'scenarios' | 'branches' | 'warroom' | 'models' | 'archive' | 'strategy' | 'era' | 'shocks' | 'builder' | 'cases' | 'export' | null
   >(deepLink.a ? 'cases' : null);
   const [caseYear, setCaseYear] = useState(deepLink.year ?? 1453);
   const [caseTheme, setCaseTheme] = useState<CaseStudyTheme | 'all'>('all');
@@ -237,6 +240,8 @@ export default function App() {
     deepLink.a && deepLink.b ? [deepLink.a, deepLink.b] : null,
   );
   const [edgeTypes, setEdgeTypes] = useState<CausalEdgeType[]>(deepLink.edges ?? [...CAUSAL_EDGE_TYPES]);
+  const [severedEdges, setSeveredEdges] = useState<string[]>(deepLink.severed ?? []);
+  const [shockSeed, setShockSeed] = useState<string | null>(deepLink.shock ?? null);
   const [causalTrace, setCausalTrace] = useState<
     { id: string; type: string; coordinates: [number, number][] }[]
   >([]);
@@ -683,15 +688,17 @@ export default function App() {
     const search = mergeDeepLink(window.location.search, {
       // The case year is only meaningful in a deep link when a case is active.
       year: selectedCaseId ? caseYear : undefined,
-      a: selectedCaseId ?? undefined,
+      a: selectedCaseId ?? casePair?.[0],
       b: casePair?.[1],
       edges: edgeTypes,
+      severed: severedEdges,
+      shock: shockSeed ?? undefined,
       lang: locale,
       camera: camera ?? undefined,
     });
     const hash = `#s=${encodeState(scenarioId, year, path)}`;
     window.history.replaceState(null, '', `${search ? `?${search}` : ''}${hash}`);
-  }, [scenarioId, year, path, caseYear, selectedCaseId, casePair, edgeTypes, locale, camera]);
+  }, [scenarioId, year, path, caseYear, selectedCaseId, casePair, edgeTypes, severedEdges, shockSeed, locale, camera]);
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -1458,6 +1465,9 @@ export default function App() {
                   <button type="button" className="chip tiny" onClick={exportBroadsheet}>
                     <ScrollText size={9} strokeWidth={1.8} aria-hidden /> Broadsheet
                   </button>
+                  <button type="button" className="chip tiny" onClick={() => setPanel('export')}>
+                    <Download size={9} strokeWidth={1.8} aria-hidden /> Export
+                  </button>
                 </div>
               </PopoverContent>
             </Popover>
@@ -1627,6 +1637,10 @@ export default function App() {
             comparePair={casePair}
             edgeTypes={edgeTypes}
             locale={locale}
+            severed={severedEdges}
+            onSevered={setSeveredEdges}
+            shockSeed={shockSeed}
+            onShockSeed={setShockSeed}
             onEdgeTypes={setEdgeTypes}
             onComparePair={setCasePair}
             onTrace={traceCausalChain}
@@ -1756,6 +1770,20 @@ export default function App() {
               addNote(createNote({ text: draft.text, hubId: draft.hubId, year, scenarioId, branchKey: activeKey }))
             }
             onDeleteNote={deleteNote}
+          />
+        )}
+
+        {panel === 'export' && (
+          <ExportDrawer
+            open
+            onClose={() => setPanel(null)}
+            year={caseYear}
+            scenarioTitle={scenario.title}
+            branch={activeKey}
+            locale={locale}
+            polities={politiesAtSelected}
+            severed={severedEdges}
+            captureMap={() => mapHandle.current?.capture() ?? null}
           />
         )}
 

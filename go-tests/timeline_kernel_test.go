@@ -5,6 +5,7 @@ import (
 	"math"
 	"os"
 	"slices"
+	"sort"
 	"testing"
 )
 
@@ -100,6 +101,28 @@ type kernelFixture struct {
 			To   string `json:"to"`
 		} `json:"non_critical"`
 	} `json:"counterfactual"`
+	Shockwave struct {
+		Nodes []struct {
+			ID   string  `json:"id"`
+			Year float64 `json:"year"`
+		} `json:"nodes"`
+		Edges []struct {
+			From string `json:"from"`
+			To   string `json:"to"`
+			Type string `json:"type"`
+		} `json:"edges"`
+		Transmission map[string]float64 `json:"transmission"`
+		Seeds        []string           `json:"seeds"`
+		Impulse      float64            `json:"impulse"`
+		Attenuation  float64            `json:"attenuation"`
+		Tolerance    float64            `json:"tolerance"`
+		Expected     []struct {
+			ID        string   `json:"id"`
+			Year      float64  `json:"year"`
+			Amplitude float64  `json:"amplitude"`
+			Path      []string `json:"path"`
+		} `json:"expected"`
+	} `json:"shockwave"`
 }
 
 func eventsInRange(events []float64, start, end float64) []uint32 {
@@ -427,6 +450,91 @@ func edgeCriticality(nodeCount int, edges []kernelEdge, from, to int) int {
 	return len(left) * len(right)
 }
 
+type shockEdge struct {
+	from, to int
+	weight   float64
+}
+
+type shockArrival struct {
+	id        int
+	year      float64
+	amplitude float64
+	path      []int
+}
+
+func propagateShockwave(years []float64, edges []shockEdge, seeds []int, impulse, attenuation float64) []shockArrival {
+	count := len(years)
+	lambda := 0.0
+	if !math.IsNaN(attenuation) && !math.IsInf(attenuation, 0) && attenuation > 0 {
+		lambda = attenuation
+	}
+	if math.IsNaN(impulse) || math.IsInf(impulse, 0) {
+		impulse = 1
+	}
+	best := make([]*shockArrival, count)
+	for _, seed := range seeds {
+		if seed < 0 || seed >= count {
+			continue
+		}
+		if best[seed] == nil || impulse > best[seed].amplitude {
+			best[seed] = &shockArrival{id: seed, year: years[seed], amplitude: impulse, path: []int{seed}}
+		}
+	}
+	usable := []shockEdge{}
+	for _, edge := range edges {
+		if edge.from >= 0 && edge.to >= 0 && edge.from < count && edge.to < count {
+			usable = append(usable, edge)
+		}
+	}
+	for round := 0; round < count; round++ {
+		changed := false
+		for _, edge := range usable {
+			source := best[edge.from]
+			if source == nil {
+				continue
+			}
+			fromYear, toYear := years[edge.from], years[edge.to]
+			if toYear < fromYear {
+				continue
+			}
+			span, ok := elapsedYears(fromYear, toYear)
+			if !ok || span < 1 {
+				span = 1
+			}
+			weight := edge.weight
+			if math.IsNaN(weight) || math.IsInf(weight, 0) {
+				weight = 1
+			}
+			amplitude := source.amplitude * weight * math.Exp(-lambda*span)
+			if math.IsNaN(amplitude) || math.IsInf(amplitude, 0) || amplitude <= 1e-9 {
+				continue
+			}
+			if best[edge.to] != nil && best[edge.to].amplitude >= amplitude-1e-12 {
+				continue
+			}
+			path := append(append([]int{}, source.path...), edge.to)
+			best[edge.to] = &shockArrival{id: edge.to, year: toYear, amplitude: amplitude, path: path}
+			changed = true
+		}
+		if !changed {
+			break
+		}
+	}
+	arrivals := []shockArrival{}
+	for _, arrival := range best {
+		if arrival != nil {
+			arrivals = append(arrivals, *arrival)
+		}
+	}
+	sort.Slice(arrivals, func(i, j int) bool {
+		if arrivals[i].year != arrivals[j].year {
+			return arrivals[i].year < arrivals[j].year
+		}
+		return arrivals[i].id < arrivals[j].id
+	})
+	return arrivals
+}
+
 func TestSharedCrossLanguageFixture(t *testing.T) {
 	raw, err := os.ReadFile("../tests/fixtures/timeline_kernel.json")
 	if err != nil {
@@ -568,5 +676,47 @@ func TestSharedKernelExtensions(t *testing.T) {
 	}
 	if got := edgeCriticality(len(cf.Nodes), cfEdges, index(cf.NonCritical.From), index(cf.NonCritical.To)); got != 0 {
 		t.Fatalf("non-critical edge: got %v want 0", got)
+	}
+	shock := fixture.Shockwave
+	shockYears := make([]float64, 0, len(shock.Nodes))
+	for _, node := range shock.Nodes {
+		shockYears = append(shockYears, node.Year)
+	}
+	shockEdges := make([]shockEdge, 0, len(shock.Edges))
+	for _, edge := range shock.Edges {
+		shockEdges = append(shockEdges, shockEdge{
+			from:   index(edge.From),
+			to:     index(edge.To),
+			weight: shock.Transmission[edge.Type],
+		})
+	}
+	shockSeeds := make([]int, 0, len(shock.Seeds))
+	for _, seed := range shock.Seeds {
+		shockSeeds = append(shockSeeds, index(seed))
+	}
+	arrivals := propagateShockwave(shockYears, shockEdges, shockSeeds, shock.Impulse, shock.Attenuation)
+	byID := map[int]shockArrival{}
+	for _, arrival := range arrivals {
+		byID[arrival.id] = arrival
+	}
+	for _, expected := range shock.Expected {
+		id := index(expected.ID)
+		actual, ok := byID[id]
+		if !ok {
+			t.Fatalf("missing shock arrival %q", expected.ID)
+		}
+		if math.Abs(actual.amplitude-expected.Amplitude) > shock.Tolerance {
+			t.Fatalf("shock amplitude %q: got %v want %v", expected.ID, actual.amplitude, expected.Amplitude)
+		}
+		if actual.year != expected.Year {
+			t.Fatalf("shock year %q: got %v want %v", expected.ID, actual.year, expected.Year)
+		}
+		expectedPath := make([]int, 0, len(expected.Path))
+		for _, name := range expected.Path {
+			expectedPath = append(expectedPath, index(name))
+		}
+		if !slices.Equal(actual.path, expectedPath) {
+			t.Fatalf("shock path %q: got %v want %v", expected.ID, actual.path, expectedPath)
+		}
 	}
 }

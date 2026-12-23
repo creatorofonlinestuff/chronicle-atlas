@@ -30,6 +30,10 @@ export interface DeepLinkState {
   b?: string;
   /** Active causal edge filters; absent means every type. */
   edges?: CausalEdgeType[];
+  /** Severed causal edge keys (`TYPE:from->to`). */
+  severed?: string[];
+  /** Shockwave seed case id. */
+  shock?: string;
   /** UI locale; absent means English. */
   lang?: Locale;
   camera?: DeepLinkCamera;
@@ -37,7 +41,8 @@ export interface DeepLinkState {
 
 const EDGE_TYPES = new Set<string>(CAUSAL_EDGE_TYPES);
 const LOCALE_IDS = new Set<string>(LOCALES);
-const KNOWN_KEYS = ['year', 'a', 'b', 'edges', 'lang', 'lon', 'lat', 'zoom'] as const;
+const SEVERED_KEY = /^[A-Z_]+:[a-z0-9-]+->[a-z0-9-]+$/;
+const KNOWN_KEYS = ['year', 'a', 'b', 'edges', 'severed', 'shock', 'lang', 'lon', 'lat', 'zoom'] as const;
 
 function finite(value: string | null): number | undefined {
   if (value === null || value.trim() === '') return undefined;
@@ -77,6 +82,17 @@ export function parseDeepLink(search: string, bounds: DeepLinkBounds): DeepLinkS
   }
   const lang = params.get('lang');
   if (lang && LOCALE_IDS.has(lang)) state.lang = lang as Locale;
+  const rawSevered = params.get('severed');
+  if (rawSevered) {
+    const keys = rawSevered
+      .split(',')
+      .map((key) => key.trim())
+      .filter((key) => SEVERED_KEY.test(key));
+    const unique = [...new Set(keys)].slice(0, 24);
+    if (unique.length) state.severed = unique;
+  }
+  const shock = params.get('shock');
+  if (shock && bounds.caseIds.has(shock)) state.shock = shock;
   const lon = clampFloat(params.get('lon'), -180, 180);
   const lat = clampFloat(params.get('lat'), -90, 90);
   const zoom = clampFloat(params.get('zoom'), 0, 18);
@@ -99,6 +115,8 @@ export function encodeDeepLink(state: DeepLinkState): string {
     params.set('edges', [...new Set(state.edges)].join(','));
   }
   if (state.lang && state.lang !== DEFAULT_LOCALE) params.set('lang', state.lang);
+  if (state.severed?.length) params.set('severed', [...new Set(state.severed)].join(','));
+  if (state.shock) params.set('shock', state.shock);
   if (state.camera) {
     params.set('lon', String(round(state.camera.lon, 3)));
     params.set('lat', String(round(state.camera.lat, 3)));

@@ -20,9 +20,22 @@ describe('shareable deep links', () => {
   });
 
   it('drops unsupported locales and canonicalises the default', () => {
-    expect(parseDeepLink('?lang=fr', bounds)).toEqual({});
+    expect(parseDeepLink('?lang=de', bounds)).toEqual({});
+    expect(parseDeepLink('?lang=fr', bounds)).toEqual({ lang: 'fr' });
     expect(encodeDeepLink({ lang: 'en' })).toBe('');
     expect(encodeDeepLink({ lang: 'hi' })).toBe('lang=hi');
+  });
+
+  it('round-trips severed edges and the shockwave seed', () => {
+    const state = parseDeepLink(
+      '?a=plassey&severed=TRIGGERED:plassey->meiji,TRIGGERED:plassey->meiji,bogus,TRADE_LINKED:a->b&shock=meiji',
+      bounds,
+    );
+    expect(state.severed).toEqual(['TRIGGERED:plassey->meiji', 'TRADE_LINKED:a->b']);
+    expect(state.shock).toBe('meiji');
+    expect(parseDeepLink(encodeDeepLink(state), bounds)).toEqual(state);
+    expect(parseDeepLink('?shock=not-a-case', bounds)).toEqual({});
+    expect(parseDeepLink('?severed=not-a-key', bounds)).toEqual({});
   });
 
   it('drops unknown case ids and a partner without a selection', () => {

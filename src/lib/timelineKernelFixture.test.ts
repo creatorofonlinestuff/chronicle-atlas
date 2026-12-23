@@ -9,6 +9,8 @@ import {
   reachableIds,
   weightedShortestPath,
 } from './timelineKernel';
+import { propagateShockwave } from './shockwave';
+import type { CausalEdgeType, CausalGraph } from './causalGraph';
 import { clusterLanes, eventsInRange, intervalsInRange } from './wasmTimeline';
 
 function pointInRing(point: [number, number], ring: [number, number][]): boolean {
@@ -105,6 +107,39 @@ describe('shared cross-language timeline fixture (TypeScript)', () => {
       cf.expected_criticality,
     );
     expect(edgeCriticality(cf.nodes, cf.edges, cf.non_critical.from, cf.non_critical.to)).toBe(0);
+  });
+
+  it('matches the shockwave propagation fixture', () => {
+    const shock = fixture.shockwave;
+    const graph: CausalGraph = {
+      nodes: shock.nodes.map((node) => ({
+        id: node.id,
+        title: node.id,
+        year: node.year,
+        region: 'fixture',
+        span: [node.year, node.year],
+      })),
+      edges: shock.edges.map((edge) => ({
+        from: edge.from,
+        to: edge.to,
+        type: edge.type as CausalEdgeType,
+        rationale: 'fixture',
+        evidence: 'dossier',
+      })),
+    };
+    const result = propagateShockwave(graph, {
+      seeds: shock.seeds,
+      impulse: shock.impulse,
+      attenuation: shock.attenuation,
+      transmission: shock.transmission,
+    });
+    for (const expected of shock.expected) {
+      const actual = result.byId.get(expected.id);
+      expect(actual, expected.id).toBeDefined();
+      expect(Math.abs((actual?.amplitude ?? 0) - expected.amplitude)).toBeLessThanOrEqual(shock.tolerance);
+      expect(actual?.year).toBe(expected.year);
+      expect(actual?.path).toEqual(expected.path);
+    }
   });
 
   it('matches the π and point-in-polygon numeric fixtures', () => {

@@ -131,8 +131,8 @@ function fakeZeroCopy(): ZeroCopyWasmTimeline {
       }
       return count;
     },
-    indices_view: () => out.subarray(0, count),
-    lanes_view: () => lanes.subarray(0, count),
+    indices_view: () => out,
+    lanes_view: () => lanes,
     cluster_counts_view: () => clusterCounts,
     clustered_count: () => clustered,
   };
@@ -158,10 +158,10 @@ describe('zero-copy Wasm index', () => {
     expect(timeline?.size).toBe(4);
     const result = timeline?.query(-100, 250, [-180, -90, 180, 90], 3);
     expect(result?.count).toBe(2);
-    expect([...(result?.indices ?? [])]).toEqual([0, 1]);
-    expect([...(result?.lanes ?? [])]).toEqual([0, 1]);
+    expect([...(result?.indices ?? []).slice(0, result?.count ?? 0)]).toEqual([0, 1]);
+    expect([...(result?.lanes ?? []).slice(0, result?.count ?? 0)]).toEqual([0, 1]);
     const spatial = timeline?.query(-100, 250, [70, 20, 90, 30], 2);
-    expect([...(spatial?.indices ?? [])]).toEqual([0]);
+    expect([...(spatial?.indices ?? []).slice(0, spatial?.count ?? 0)]).toEqual([0]);
     expect(spatial?.count).toBe(1);
   });
 
@@ -169,7 +169,7 @@ describe('zero-copy Wasm index', () => {
     const timeline = createZeroCopyTimeline(fakeZeroCopy(), events);
     const result = timeline?.scrub(1250, [-180, -90, 180, 90], 8);
     expect(result?.count).toBe(1);
-    expect([...(result?.indices ?? [])]).toEqual([2]);
+    expect([...(result?.indices ?? []).slice(0, result?.count ?? 0)]).toEqual([2]);
     // Zoom 2 only renders importance 3; the default importance is 2.
     const decluttered = timeline?.scrub(1250, [-180, -90, 180, 90], 2);
     expect(decluttered?.count).toBe(0);
@@ -178,7 +178,8 @@ describe('zero-copy Wasm index', () => {
     const withoutScrub = fakeZeroCopy();
     delete withoutScrub.scrub_frame;
     const fallback = createZeroCopyTimeline(withoutScrub, events);
-    expect([...(fallback?.scrub(1250)?.indices ?? [])]).toEqual([2]);
+    const fallbackResult = fallback?.scrub(1250);
+    expect([...(fallbackResult?.indices ?? [])].slice(0, fallbackResult?.count ?? 0)).toEqual([2]);
   });
 
   it('matches the TS interval fallback on random data', () => {
@@ -207,7 +208,8 @@ describe('zero-copy Wasm index', () => {
           return b >= lo && a <= hi && event.lon >= bbox[0] && event.lon <= bbox[2] && event.lat >= bbox[1] && event.lat <= bbox[3];
         })
         .map(({ index }) => index);
-      const actual = [...(timeline?.query(lo, hi, bbox, 3).indices ?? [])];
+      const query = timeline?.query(lo, hi, bbox, 3);
+      const actual = [...(query?.indices ?? [])].slice(0, query?.count ?? 0);
       expect(actual).toEqual(expected);
     }
   });

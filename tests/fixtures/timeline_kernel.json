@@ -94,5 +94,42 @@
     "expected_reachable_after": ["a", "b", "c", "d"],
     "expected_criticality": 4,
     "non_critical": { "from": "c", "to": "d" }
+  },
+  "shockwave": {
+    "note": "Directed forward-in-time propagation: amplitude = parent * transmission[type] * exp(-lambda * max(1, elapsedYears)). Ties keep the first dominant path.",
+    "nodes": [
+      { "id": "a", "year": 10 },
+      { "id": "b", "year": 20 },
+      { "id": "c", "year": 30 },
+      { "id": "d", "year": 40 },
+      { "id": "e", "year": 50 }
+    ],
+    "edges": [
+      { "from": "a", "to": "b", "type": "TRIGGERED" },
+      { "from": "a", "to": "c", "type": "TRADE_LINKED" },
+      { "from": "b", "to": "c", "type": "TRIGGERED" },
+      { "from": "c", "to": "d", "type": "SUZERAINTY_SHIFT" },
+      { "from": "b", "to": "d", "type": "TRADE_LINKED" },
+      { "from": "d", "to": "e", "type": "TRIGGERED" },
+      { "from": "d", "to": "a", "type": "PRECEDED_BY" }
+    ],
+    "transmission": {
+      "TRIGGERED": 1.0,
+      "SUZERAINTY_SHIFT": 0.8,
+      "TRADE_LINKED": 0.5,
+      "PRECEDED_BY": 0.6,
+      "PARALLEL_DEVELOPMENT": 0.25
+    },
+    "seeds": ["a"],
+    "impulse": 1.0,
+    "attenuation": 0.05,
+    "tolerance": 1e-9,
+    "expected": [
+      { "id": "a", "year": 10, "amplitude": 1.0, "path": ["a"] },
+      { "id": "b", "year": 20, "amplitude": 0.6065306597126334, "path": ["a", "b"] },
+      { "id": "c", "year": 30, "amplitude": 0.36787944117144233, "path": ["a", "b", "c"] },
+      { "id": "d", "year": 40, "amplitude": 0.1785041281187439, "path": ["a", "b", "c", "d"] },
+      { "id": "e", "year": 50, "amplitude": 0.10826822658929017, "path": ["a", "b", "c", "d", "e"] }
+    ]
   }
 }

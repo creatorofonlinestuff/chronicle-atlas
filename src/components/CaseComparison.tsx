@@ -12,6 +12,7 @@ import {
   type CausalEdgeType,
 } from '../lib/causalGraph';
 import { counterfactualDiff, edgeKey, severEdges } from '../lib/counterfactual';
+import { propagateShockwave } from '../lib/shockwave';
 import { askHistorian, type HistorianAnswer } from '../lib/historian';
 import { translate, type Locale } from '../i18n';
 
@@ -25,6 +26,10 @@ interface CaseComparisonProps {
   onEdgeTypes?: (types: CausalEdgeType[]) => void;
   onPairChange?: (pair: [string, string]) => void;
   onTrace?: (edges: CausalEdge[], mode?: 'causal' | 'broken') => void;
+  severed?: string[];
+  onSevered?: (keys: string[]) => void;
+  shockSeed?: string | null;
+  onShockSeed?: (id: string | null) => void;
   onBack: () => void;
   onFly: (study: CaseStudy) => void;
 }
@@ -70,7 +75,14 @@ export function CaseComparison(props: CaseComparisonProps) {
   const [bId, setBId] = useState(props.initialB);
   const [answer, setAnswer] = useState<HistorianAnswer | null>(null);
   const [busy, setBusy] = useState(false);
-  const [severed, setSevered] = useState<string[]>([]);
+  const [localSevered, setLocalSevered] = useState<string[]>(props.severed ?? []);
+  // Controlled when App supplies the deep-linked state, uncontrolled otherwise.
+  const severed = props.severed ?? localSevered;
+  const setSevered = (updater: string[] | ((current: string[]) => string[])) => {
+    const next = typeof updater === 'function' ? updater(severed) : updater;
+    setLocalSevered(next);
+    props.onSevered?.(next);
+  };
   const locale = props.locale ?? 'en';
   const t = (key: Parameters<typeof translate>[1]) => translate(locale, key);
 
@@ -97,6 +109,25 @@ export function CaseComparison(props: CaseComparisonProps) {
     () => (severed.length ? counterfactualDiff(graph, severedSet, a.id) : null),
     [graph, severed.length, severedSet, a.id],
   );
+  const shockSeed = props.shockSeed ?? a.id;
+  const shock = useMemo(
+    () => propagateShockwave(activeGraph, { seeds: [shockSeed], impulse: 1, attenuation: 0.05 }),
+    [activeGraph, shockSeed],
+  );
+  const traceRipple = () => {
+    const edges: CausalEdge[] = [];
+    for (const arrival of shock.arrivals) {
+      for (let step = 1; step < arrival.path.length; step += 1) {
+        const from = arrival.path[step - 1];
+        const to = arrival.path[step];
+        const edge = graph.edges.find(
+          (entry) => (entry.from === from && entry.to === to) || (entry.from === to && entry.to === from),
+        );
+        if (edge && !edges.includes(edge)) edges.push(edge);
+      }
+    }
+    props.onTrace?.(edges);
+  };
   useEffect(() => {
     props.onPairChange?.([a.id, b.id]);
     // Only the pair is shareable state; the callback is stable in App.
@@ -275,7 +306,7 @@ export function CaseComparison(props: CaseComparisonProps) {
                         )
                       }
                     >
-                      {cut ? t('counterfactual.restore') : t('counterfactual.sever')}
+                      {cut ? t('counterfactual.restoreEdge') : t('counterfactual.sever')}
                     </button>
                   </li>
                 );
@@ -320,6 +351,48 @@ export function CaseComparison(props: CaseComparisonProps) {
                 </button>
               )}
             </>
+          )}
+        </div>
+
+        <div className="compare-shockwave">
+          <div className="compare-counterfactual-head">
+            <b>{t('shockwave.title')}</b>
+            <label className="shockwave-seed">
+              <span>{t('shockwave.seed')}</span>
+              <select
+                value={shockSeed}
+                aria-label={t('shockwave.seed')}
+                onChange={(event) => props.onShockSeed?.(event.target.value)}
+              >
+                {activeGraph.nodes.map((node) => (
+                  <option key={node.id} value={node.id}>
+                    {node.title}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+          <ol className="shockwave-arrivals">
+            {shock.arrivals.slice(0, 8).map((arrival) => (
+              <li key={arrival.id}>
+                <span className="num shockwave-year">{arrival.year}</span>
+                <span className="shockwave-path" title={arrival.path.join(' → ')}>
+                  {arrival.path.map((id) => activeGraph.nodes.find((node) => node.id === id)?.title ?? id).join(' → ')}
+                </span>
+                <span className="shockwave-bar" aria-hidden="true">
+                  <i style={{ width: `${Math.min(100, arrival.amplitude * 100)}%` }} />
+                </span>
+                <span className="num shockwave-amp">{arrival.amplitude.toFixed(3)}</span>
+              </li>
+            ))}
+          </ol>
+          <p className="muted small">
+            {t('shockwave.amplitude')}: I₀ · Π transmission · e^(−λΔt); severed edges are excluded.
+          </p>
+          {shock.arrivals.length > 0 && props.onTrace && (
+            <button type="button" className="secondary-button small" onClick={traceRipple}>
+              <Route size={10} strokeWidth={1.8} aria-hidden /> {t('shockwave.trace')}
+            </button>
           )}
         </div>
       </section>

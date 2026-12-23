@@ -288,8 +288,7 @@ pub fn reachable_ids(node_count: usize, edges: &[KernelEdge], origin: u32) -> Ve
 }
 
 /// Component-size product when severing one edge disconnects its endpoints.
-pub fn edge_criticality(node_count: usize, edges: &[KernelEdge], from: u32, to: u32) -> u32 {
-    if from == to || from as usize >= node_count || to as usize >= node_count {
+pub fn edge_criticality(node_count: usize, edges: &[KernelEdge], from: u32, to: u32) -> u32 {    if from == to || from as usize >= node_count || to as usize >= node_count {
         return 0;
     }
     let mut removed = false;
@@ -314,6 +313,95 @@ pub fn edge_criticality(node_count: usize, edges: &[KernelEdge], from: u32, to: 
         return 0;
     }
     (left.len() * right.len()) as u32
+}
+
+/// Directed weighted edge for the shockwave propagation parity fixture.
+#[derive(Debug, Clone, Copy)]
+pub struct ShockEdge {
+    pub from: u32,
+    pub to: u32,
+    pub weight: f64,
+}
+
+/// One node reached by a shockwave, with its dominant path.
+#[derive(Debug, Clone)]
+pub struct ShockArrival {
+    pub id: u32,
+    pub year: f64,
+    pub amplitude: f64,
+    pub path: Vec<u32>,
+}
+
+/// Damped temporal shockwave: forward-in-time relaxation where each hop
+/// multiplies by the transmission weight and exp(-lambda * elapsed years).
+pub fn propagate_shockwave(
+    node_years: &[f64],
+    edges: &[ShockEdge],
+    seeds: &[u32],
+    impulse: f64,
+    attenuation: f64,
+) -> Vec<ShockArrival> {
+    let count = node_years.len();
+    let lambda = if attenuation.is_finite() { attenuation.max(0.0) } else { 0.0 };
+    let impulse = if impulse.is_finite() { impulse } else { 1.0 };
+    let mut best: Vec<Option<ShockArrival>> = vec![None; count];
+    for seed in seeds {
+        if *seed as usize >= count {
+            continue;
+        }
+        let better = best[*seed as usize].as_ref().map_or(true, |existing| impulse > existing.amplitude);
+        if better {
+            best[*seed as usize] = Some(ShockArrival {
+                id: *seed,
+                year: node_years[*seed as usize],
+                amplitude: impulse,
+                path: vec![*seed],
+            });
+        }
+    }
+    let usable: Vec<ShockEdge> = edges
+        .iter()
+        .copied()
+        .filter(|edge| (edge.from as usize) < count && (edge.to as usize) < count)
+        .collect();
+    for _ in 0..count {
+        let mut changed = false;
+        for edge in &usable {
+            let Some(source) = best[edge.from as usize].clone() else { continue };
+            let from_year = node_years[edge.from as usize];
+            let to_year = node_years[edge.to as usize];
+            if to_year < from_year {
+                continue;
+            }
+            let span = elapsed_years(from_year, to_year).unwrap_or(1.0).max(1.0);
+            let weight = if edge.weight.is_finite() { edge.weight } else { 1.0 };
+            let amplitude = source.amplitude * weight * (-lambda * span).exp();
+            if !amplitude.is_finite() || amplitude <= 1e-9 {
+                continue;
+            }
+            if best[edge.to as usize]
+                .as_ref()
+                .is_some_and(|existing| existing.amplitude >= amplitude - 1e-12)
+            {
+                continue;
+            }
+            let mut path = source.path;
+            path.push(edge.to);
+            best[edge.to as usize] = Some(ShockArrival { id: edge.to, year: to_year, amplitude, path });
+            changed = true;
+        }
+        if !changed {
+            break;
+        }
+    }
+    let mut arrivals: Vec<ShockArrival> = best.into_iter().flatten().collect();
+    arrivals.sort_by(|a, b| {
+        a.year
+            .partial_cmp(&b.year)
+            .unwrap_or(std::cmp::Ordering::Equal)
+            .then_with(|| a.id.cmp(&b.id))
+    });
+    arrivals
 }
 
 /// Indices of point events whose year lies in the inclusive range.
@@ -1467,6 +1555,55 @@ mod tests {
             edge_criticality(cf_nodes.len(), &cf_edges, cf_index(non["from"].as_str().unwrap()), cf_index(non["to"].as_str().unwrap())),
             0
         );
+
+        let shock = &value["shockwave"];
+        let shock_nodes = shock["nodes"].as_array().unwrap();
+        let shock_years: Vec<f64> = shock_nodes.iter().map(|node| node["year"].as_f64().unwrap()).collect();
+        let shock_index = |name: &str| {
+            shock_nodes.iter().position(|node| node["id"].as_str() == Some(name)).expect(name) as u32
+        };
+        let transmission = &shock["transmission"];
+        let shock_edges: Vec<ShockEdge> = shock["edges"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|edge| ShockEdge {
+                from: shock_index(edge["from"].as_str().unwrap()),
+                to: shock_index(edge["to"].as_str().unwrap()),
+                weight: transmission[edge["type"].as_str().unwrap()].as_f64().unwrap(),
+            })
+            .collect();
+        let shock_seeds: Vec<u32> = shock["seeds"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|seed| shock_index(seed.as_str().unwrap()))
+            .collect();
+        let arrivals = propagate_shockwave(
+            &shock_years,
+            &shock_edges,
+            &shock_seeds,
+            shock["impulse"].as_f64().unwrap(),
+            shock["attenuation"].as_f64().unwrap(),
+        );
+        let tolerance = shock["tolerance"].as_f64().unwrap();
+        for expected in shock["expected"].as_array().unwrap() {
+            let id = shock_index(expected["id"].as_str().unwrap());
+            let actual = arrivals.iter().find(|arrival| arrival.id == id).expect("shock arrival");
+            assert!(
+                (actual.amplitude - expected["amplitude"].as_f64().unwrap()).abs() <= tolerance,
+                "shock amplitude for {}",
+                expected["id"]
+            );
+            assert_eq!(actual.year, expected["year"].as_f64().unwrap());
+            let expected_path: Vec<u32> = expected["path"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|node| shock_index(node.as_str().unwrap()))
+                .collect();
+            assert_eq!(actual.path, expected_path, "dominant path for {}", expected["id"]);
+        }
     }
 
     #[test]
